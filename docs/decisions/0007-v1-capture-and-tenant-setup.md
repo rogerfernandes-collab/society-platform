@@ -1,0 +1,57 @@
+# 0007 — V1 transaction capture and tenant setup
+
+- **Status:** Accepted, with listed accountant and workflow details still open
+- **Date:** 2026-12-07
+- **Owners / reviewers:** Product owner; pilot accountant for accounting/report approval
+
+## Decision
+
+### Tenant and accounting setup
+
+- Each customer is a Trust or Society tenant in the Maharashtra-first V1. Product Admin provisions tenants and manages their users; Product Admin may disable/reactivate a tenant but cannot access its accounting records or documents.
+- FY defaults to 1 April–31 March and can be configured during initial setup. Once any transaction is booked, ordinary FY-date changes are locked; a correction requires a controlled migration.
+- Opening balances are dated at the start of the current FY. The user enters only applicable balances; zero rows for unused accounts are not required. The opening setup must balance before ordinary transaction booking is enabled.
+- Midyear onboarding can optionally import transactions from the start of the current FY. Backdated transactions within the open FY are allowed. FY close is a tenant-administered operation.
+- The “commenced this FY” flag changes prior-year comparative presentation only (`Not Applicable`). It does not remove the need to represent current-FY opening balances or earlier current-FY activity when applicable.
+- Tenant profile fields include name, address, contact details, entity type, registration details, committee members, trustees, and report signatories.
+
+### Transactions and posting
+
+- A transaction records date, type (income, expense, or transfer), amount, free-text description, and account allocation. Allocations can split across accounts. The ledger service creates balanced double-entry lines and rejects unbalanced postings.
+- Tenant Admin configures default ledger-account mappings per transaction type. A user may override the configured accounts for a booking; the chosen values and override are auditable.
+- Reimbursement is a separate expense account. Claimant, claim reference, and supporting receipt/claim evidence are required before posting (assumption interpreted from the user's answer; confirm with pilot accountant).
+- Write users may save unposted transactions, post while booking, or post later from the transaction dashboard. Tenant Admins may also post, reverse posted transactions, and close/reopen periods/FYs. Reversals preserve the original and link corrective entries. No Maker/Checker approval is used.
+- V1 uses cash basis. Amount precision is tenant-configurable: 2 decimal places by default or 4; storage supports four decimal places.
+
+### Import, reports, and AI
+
+- Prior-year and optional current-FY imports include date, income/expense/transfer type, amount, description, account allocations, and cash/bank account. No evidence files or external references are required in the import.
+- Import validation is row-level. Invalid rows appear in the UI and can be exported for correction and re-upload. Accepted rows must not be duplicated by a re-upload. The importer checks income, expense, cash/bank opening/closing balances, and debit/credit control totals. Detailed tolerance and partial-acceptance semantics remain to be finalized.
+- Previous-year values show `Unavailable` when data is not imported, or `Not Applicable` when the tenant commenced in that FY.
+- V1 reports are Income & Expense and a simplified Balance Sheet. Clearer V1 groupings are preferred over source-statement headings; accountant approval is required. The source P&L discrepancy remains unresolved.
+- V1 includes AI-assisted reading of income receipts and paid-bill evidence using a small model served locally by Ollama, with OCR as needed. Receipt content is not sent to an external LLM endpoint. AI produces a tenant-scoped unposted draft; a Write user reviews it and chooses whether to post. The server validates every account/record reference against the active tenant.
+- Evidence files are PDF, Word, Excel, PNG, JPG/JPEG, up to 2 MB each; retained for one year after the associated FY. Access is limited to the uploader and Tenant Admin.
+
+### Access boundaries
+
+- Tenant accounting levels remain Read-only and Write. Tenant Admin is an added permission that allows profile, committee/trustee/signatory, user-invitation/deactivation, posting, reversal, and period/FY administration; it is not a third accounting access level.
+- Product Admin can provision tenants, manage tenant users, and disable/reactivate tenants, but cannot access tenant accounting data or documents.
+- Separate identity/control-plane storage from accounting storage is under architecture review; the decision is not finalized by this record.
+
+## Consequences and remaining decisions
+
+- Accountant approval is still required for the chart (including proposed additional categories), tenant default mappings, report groupings, Balance Sheet treatment, and sample statement mismatch.
+- Confirm report signatory labels/requirements: three trustees plus CA Membership No./UDIN versus office-bearer and auditor lines in source samples.
+- Define detailed save/post/reverse/close/reopen transitions, close validation, audit fields, and reopening controls.
+- Finalize opening-balance account applicability and whether setup is entered as one balanced opening journal or generated from per-account amounts.
+- Finalize import template, transfer representation, idempotency key, partial acceptance, and control-total tolerances.
+- Select and benchmark the Ollama model and OCR implementation; define scanning and retention/deletion of derived extraction data while preserving tenant isolation.
+- Receipt issuance remains out of V1. No application-issued receipts or receipt numbering are implemented.
+
+## References
+
+- [Requirements](../product/requirements.md)
+- [Build readiness](../product/build-readiness.md)
+- [Chart of Accounts](../domain/chart-of-accounts.md)
+- [Transaction capture](../domain/transaction-capture.md)
+- [V1 report samples](../product/report-samples.md)
