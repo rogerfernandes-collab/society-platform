@@ -4,7 +4,7 @@
 
 ## Design objective
 
-Capture each real financial event once through a simple form or an assisted draft, convert it to an auditable balanced journal entry, and derive books and reports from the posted ledger. Chat/model output is never itself the accounting record.
+Capture each real financial event through a simple form or an assisted draft, convert it to a balanced journal entry with clear transaction references, and derive books and reports from the posted ledger. Chat/model output is never itself the accounting record. A durable audit trail is deferred from V1.
 
 ## 1. Configure the society's books
 
@@ -34,7 +34,7 @@ Keep the form transaction-oriented. Users describe what happened; the ledger ser
 - Paid into/from: cash box or a named society bank account.
 - Payer/payee or counterparty, where applicable.
 - Optional counterparty, reference, document date, and category-specific details.
-- Optional evidence attachments for ordinary transactions. Reimbursement transactions require claimant, claim reference, and receipt/claim evidence.
+- Optional category-specific details and evidence for V1, including for reimbursement transactions.
 - Source: selected from controlled source-kind master data (initial values may include manual, receipt, document-assisted, opening balance, import, or adjustment); persist the master key, not free-form text.
 - Entered by, confirmed by, posted by (if different), timestamps, and workflow status, captured by the system.
 
@@ -49,7 +49,7 @@ Use controlled account/category masters; these are the V1 categories supplied by
 
 Record bank interest when it is credited/received under the V1 cash-basis policy. Accrual of interest is later-phase scope. Transfers between the tenant's own accounts remain a separate transaction kind and never appear as income or expense.
 
-**Reimbursements use a separate reimbursement expense account.** Under cash basis, recognize the expense when reimbursement is paid. Capture claimant, claim/reference, purpose, original purchase date, payment date/account, and original receipts/claim evidence. The reimbursement must not also be posted as a second expense elsewhere.
+**Reimbursements use a separate reimbursement expense account.** Under cash basis, recognize the expense when reimbursement is paid. Claimant, claim/reference, purpose, original purchase date, payment date/account, and original receipts/claim evidence are optional details in V1. The reimbursement must not also be posted as a second expense elsewhere.
 
 The application does not issue receipts in V1; users may attach externally issued receipts as evidence. Future receipt numbering is proposed as YYYYMMDD plus a sequential number. The six-digit sequence width versus seven placeholder characters remains unresolved, but is not a V1 blocker.
 
@@ -66,10 +66,10 @@ The application does not issue receipts in V1; users may attach externally issue
 | Food and beverages | Event/meeting purpose; vendor; paying account | Bill/receipt and proof of payment |
 | Maintenance materials | Item description; maintenance purpose/property; vendor; paying account | Invoice/receipt and proof of payment |
 | Miscellaneous expenditure | Clear business purpose; payee; paying account | Invoice/receipt or written explanation plus proof of payment |
-| Reimbursement | Claimant; claim/reference; original purchase date; purpose; paying account; reimbursement account | Claim form, original itemized receipts, and proof of reimbursement |
+| Reimbursement | Optional: claimant; claim/reference; original purchase date; purpose. Required accounting data includes payment date/account and reimbursement account allocation. | Optional: claim form, original itemized receipts, and proof of reimbursement |
 | Own-account transfer | Source account; destination account; transfer reference | Bank transfer confirmation or statement evidence where available |
 
-Category-specific fields and evidence are optional except for reimbursements, which require claimant, claim reference, and receipt/claim evidence. Minimum V1 capture is date, type, amount, free-text description, and balanced account allocation. Tenant Admins manage tenant profile data; document access is defined in the security requirements.
+Category-specific fields and evidence are optional in V1, including reimbursement claimant, claim reference, purpose, and evidence. Minimum V1 capture is date, type, amount, free-text description, and balanced account allocation. Reimbursements use a separate expense account. Tenant Admins manage tenant profile data; document access is defined in the security requirements.
 
 ### Kind-specific fields
 
@@ -85,7 +85,7 @@ Unpaid bills, receivables, member dues, restricted/corpus funds, grants, taxes, 
 
 ### Manual entry
 
-A Write user selects a transaction type, enters the date, amount, and free-text description, accepts or overrides tenant-default account mappings, and optionally attaches evidence (required for reimbursements). The user may post during booking or save unposted and post later from the transaction dashboard. Write users and Tenant Admins can post; there is no separate Maker/Checker stage. The system validates required fields, FY lock/status, amount precision, allocation total, and balanced journal construction before posting.
+A Write user selects a transaction type, enters the date, amount, and free-text description, accepts or overrides tenant-default account mappings, and may optionally attach evidence. The user may post during booking or save unposted and post later from the transaction dashboard. Write users and Tenant Admins can post; there is no separate Maker/Checker stage. The system validates required fields, FY lock/status, amount precision, allocation total, and balanced journal construction before posting.
 
 ### Chat or document-assisted entry
 

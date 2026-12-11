@@ -4,7 +4,9 @@
 
 ## Recommended architecture shape
 
-Build a modular monolith: one Angular application with separate Product Admin and Tenant workspaces, one ASP.NET Core API organized by business modules, PostgreSQL for application/accounting data, private object storage for evidence, and a background worker for document extraction and report exports. Keep Product Admin authorization and data access separate from tenant accounting authorization. Begin with separate schemas/roles or databases only after selecting the deployment boundary; never give Product Admin routes access to accounting queries.
+Build an API microservice architecture: one Angular application with separate Product Admin and Tenant workspaces, an ASP.NET Core API Gateway, and separate Tenant Management, Accounting, Import, and Reporting services. Tenant Management owns the Tenant Management PostgreSQL database; Accounting owns the Accounting PostgreSQL database. Import and Reporting call Accounting service contracts and never connect directly to its database. Use separate credentials for the two database owners. Product Admin routes go only to Tenant Management; accounting endpoints enforce tenant membership and RLS. The technical component view is in [the architecture diagrams](../architecture/technical-architecture-diagrams.md).
+
+Keep the gateway and service APIs independently deployable, with versioned HTTP/event contracts. Keep accounting posting rules together inside the Accounting service. Do not create additional services per feature. Add queue workers with Import and Reporting, then Document AI, in their planned increments.
 
 Suggested backend modules:
 
@@ -18,18 +20,26 @@ Suggested backend modules:
 
 ## Implementation increments
 
-### Increment 1 — Product Admin provisioning and tenant setup (start here)
+### Increment 1A — Product Admin provisioning and core tenant profile (start here)
 
-- Create Trust/Society tenant, default FY (1 April–31 March), currency precision (2 default/4 option), and initial Tenant Admin invitation.
-- Tenant Admin completes profile, contacts, registration details, committee/trustee/signatory records.
-- Seed the approved starter chart; keep account 4220 non-postable. Configure tenant default account mappings.
-- Configure and lock FY after first booked transaction. Provide a setup status page.
-- Enter opening balances as one balanced opening journal; transactions stay unavailable until setup completes.
+- Create a pending Trust/Society record in Control Plane with its canonical UUID, provision its matching Accounting tenant root with the same UUID, then activate and invite the initial Tenant Admin. Provisioning must be retryable and reconciled if either DB step fails.
+- Tenant Admin completes core organization profile and descriptive registration details. Governance profile records are a separate Phase 1B pending agreement on fields and rules.
+- Product Admin directory displays only approved Control Plane metadata and does not query Accounting.
 - Enforce Product Admin / tenant boundary and initial user permissions. Product Admin must not read accounting data or evidence.
 
-**Exit criteria:** A tenant can be provisioned, its initial admin can sign in, finish required setup, save a balanced opening journal, and the system prevents cross-tenant access and unauthorized changes.
+**Exit criteria:** Product Admin can create a tenant; the initial Tenant Admin can accept an invitation and complete the agreed profile; lifecycle/access boundaries are enforced across both databases.
 
-### Increment 2 — Manual transaction capture and ledger
+### Increment 1B — Governance profile records (if included in the first profile milestone)
+
+- Add committee members, trustees, designation references, effective dates, and signatories after required fields and rules are confirmed.
+
+### Increment 2 — Accounting setup and opening balances
+
+- Configure the tenant's chart, account defaults, financial year, and precision.
+- Enter opening balances as one balanced opening journal; transactions stay unavailable until setup completes.
+- Deliverable: accounting setup is ready for manual transactions.
+
+### Increment 3 — Manual transaction capture and ledger
 
 - Transaction list, details, date/type/amount/description, account split, tenant defaults with per-booking override.
 - Save unposted, post during booking, or post from dashboard. Generate balanced lines server-side.
@@ -37,28 +47,30 @@ Suggested backend modules:
 - Full FY close; only Tenant Admin can reopen. No close validation checklist in V1.
 - Operational troubleshooting logs only; durable accounting audit trail deferred.
 
-### Increment 3 — V1 reports
+### Increment 4 — V1 reports
 
 - Conventional Income & Expense and simplified Balance Sheet.
 - CY/PY columns using available imported history; unavailable/not-applicable states.
 - Initial sign-off fields, with additional signatories deferred.
 - PDF/Excel export; repeatable output from posted data.
 
-### Increment 4 — Historical import
+### Increment 5 — Queued historical import
 
-- Template upload, row validation, error display and invalid-row export/correction.
+- Template upload creates a tenant-scoped import batch and transactional outbox record; RabbitMQ dispatches it to the background import worker.
+- Worker processes asynchronously, reports batch progress/status, validates rows/control totals, stores accepted rows and row errors, and exposes invalid-row export/correction in the UI.
+- Use SignalR for live status notifications. Persist status first; clients fetch authoritative state from the API and poll while disconnected/reconnect.
 - Control totals for income, expenses, cash/bank opening and closing, and debits/credits.
-- No duplicate/idempotency detection in V1. Warn users that re-importing accepted rows may duplicate them.
+- Make retries/redelivery safe within a batch so queue delivery does not post a row twice. Do not implement cross-upload duplicate detection in V1; re-uploading accepted rows may duplicate them.
 
-### Increment 5 — Receipt and bill assistance
+### Increment 6 — Receipt and bill assistance
 
 - Private upload, scanning, OCR as needed, small local Ollama model, structured extraction, human review, then ordinary posting flow.
 - Do not send receipt contents to external LLM endpoints. Validate every account reference against the active tenant.
 
 ## Build sequencing notes
 
-- Keep the first increment limited to Product Admin, tenant identity/membership, profile, accounting settings, chart defaults, and opening journal.
+- Keep Increment 1A limited to Product Admin, tenant identity/membership, the agreed core profile, and cross-database provisioning. Keep accounting settings, chart defaults, and the opening journal for Increment 2.
 - Implement API authorization and tenant scoping before adding accounting workflows.
 - Use migrations and seeded reference data for statuses, entity types, access levels, and chart defaults.
-- Do not add microservices until operational or scaling evidence justifies them.
+- Avoid adding more microservices than the four agreed business services; add supporting workers only for asynchronous workloads.
 - Avoid making framework/provider choices for authentication, hosting, report rendering, and database topology implicit; record them before production deployment.

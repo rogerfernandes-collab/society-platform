@@ -26,7 +26,7 @@ Product Admin and tenant workspaces use separate routes and authorization. Produ
 └───────────────────────────────────────────────────────────────┘
 ```
 
-**Create Tenant** collects tenant name, Trust/Society type, basic tenant profile, and initial Tenant Admin invitation. Legal registration details are profile information; V1 performs no eligibility verification.
+**Create Tenant** collects tenant name, Trust/Society type, and initial Tenant Admin email. The directory shows only tenant name, type, and lifecycle status. The Tenant Admin completes the authoritative organization and registration profile after accepting access; V1 performs no eligibility verification.
 
 ## 2. Tenant Home: setup and next action
 
@@ -117,7 +117,7 @@ The prior-year state must be explicit: imported history, unavailable, or Not App
 ## Design review checklist
 
 - Confirm the information hierarchy and whether Accounting and Reports appear in one tenant navigation rail.
-- Confirm which Tenant Admin profile fields are editable and whether user/signatory management is included.
+- Confirm detailed core profile and registration fields. Tenant Admin user administration and signatory management are in scope; governance-profile fields are sequenced after core tenant setup.
 - Confirm the account-allocation interaction and whether common accounts are suggested by transaction type.
 - Review report rows, balance sign, surplus treatment, and sign-off labels with the pilot accountant.
 - Validate the layouts at laptop and tablet widths and for keyboard/screen-reader use before high-fidelity styling.

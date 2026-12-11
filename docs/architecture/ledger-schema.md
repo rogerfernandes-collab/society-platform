@@ -129,13 +129,13 @@ Stores the provenance of chat/document-assisted drafts without making the model 
 
 ### Historical transaction imports
 
-Prior-year transaction imports preserve transaction dates and account allocations so comparative report totals are computed from imported activity. Normal manual entry starts in the current FY after opening balances are set.
+Prior-year and optional current-FY transaction imports are processed asynchronously through RabbitMQ and a background worker. The API stores the uploaded file privately and creates the import batch plus outbox message in one database transaction. A worker receives only tenant ID, batch ID, and correlation/job metadata; it establishes authorized tenant context and loads file/batch data from the database/storage. The UI reads durable batch state for progress and results. Normal manual entry starts in the current FY after opening balances are set.
 
 - Use a tenant-scoped historical import batch with source period, source document, template version, uploader, confirming Write user, control totals, and status.
-- Validate every imported transaction date, account allocation, tenant account reference, precision, and debit/credit balance before confirming the batch. Preserve source rows, an error report, and control totals.
+- Validate every imported transaction date, account allocation, tenant account reference, precision, and debit/credit balance. Preserve source rows, row-level error report, accepted-row counts, batch state, and control totals for UI progress/export.
 - Imported transactions become journal entries marked with import source and batch provenance; do not present them as manually entered contemporaneous records.
 - Opening balances remain a separate onboarding flow and become balanced opening-balance journal entry/entries at the recorded cutover date.
-- Preserve the imported source and confirmation history. Re-imports create a new batch/version; do not silently overwrite a confirmed batch.
+- Preserve the imported source and processing history. Queue redelivery/retries must be safe within one batch so already accepted row indices are not posted twice. V1 does not detect duplicates across separate import batches; a user re-uploading accepted rows may create duplicate activity.
 - Account suggestions are resolved by the API against the active tenant's chart; persist only validated tenant-owned references. Reject foreign-tenant references at draft update and posting. An unmatched suggestion remains unresolved; assistance cannot create chart accounts or post entries.
 ### `account_report_mappings`
 

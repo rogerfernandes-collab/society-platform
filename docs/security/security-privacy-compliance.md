@@ -8,7 +8,7 @@ Financial books, registration details, home/contact details of committee members
 
 ## Identity and roles
 
-Provision client tenants and initial access through an authorized product-company platform administrator. Define OAuth 2.0 / OpenID Connect provider, MFA expectations, invitation and recovery flows, administrator controls, and account deactivation. Enforce tenant membership and least privilege in the API.
+Provision client tenants and initial access through an authorized product-company platform administrator. Use OAuth 2.0 with OpenID Connect (OIDC); the concrete provider and recovery flow remain to be selected. Product Admin does not require MFA. The first Product Admin receives a unique temporary password managed by the identity provider and must change it at first login. Enforce tenant membership and least privilege in the API.
 
 ## Tenant isolation
 

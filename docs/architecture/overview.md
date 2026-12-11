@@ -3,6 +3,7 @@
 **Status:** Draft architecture proposal based on user-selected technologies; not an implementation decision record.
 
 See the [database and architecture design review](design-review.md) and [entity relationship diagram](entity-relationship.md) before treating this as an implementation blueprint.
+See [technical architecture and module flow diagrams](technical-architecture-diagrams.md) for deployable components and V1 workflows.
 
 ## Product shape
 
@@ -12,16 +13,20 @@ Multi-tenant SaaS web application. Each trust/society customer is a tenant. The 
 
 1. **Angular applications/workspaces** — separate product-company tenant administration and trust-tenant profile, committee, manual accounting, chat-assisted entry, evidence upload, and reports.
 2. **Identity provider** — OAuth 2.0 / OpenID Connect integration; product-company platform roles and trust-tenant membership/access levels are separate concerns.
-3. **.NET application API** — tenant-scoped commands and queries, business rules, journal posting, report requests, and audit events.
-4. **PostgreSQL** — source of truth for tenants, accounting configuration, journal entries, members/committee, report metadata, and audit records.
-5. **Document storage** — Azurite in development; Azure object storage in production. Store object references and metadata in PostgreSQL, with tenant-scoped access and lifecycle rules.
-6. **RabbitMQ worker** — queued report rendering and other bounded background jobs. Jobs must be idempotent, retryable (Outbox pattern), observable, and safe to re-run.
-7. **Report renderer** — deterministic output from a consistent ledger snapshot, with template/version metadata and A4 PDF plus spreadsheet export.
-8. **Assistance service (V1)** — OCR/document preprocessing and structured extraction using a small model served by local Ollama. The accounting policy engine validates the result; the model never directly writes ledger entries.
+3. **ASP.NET Core API Gateway** — the public API entry point for routing, request limits, correlation IDs, and shared edge policies. Product Admin and Tenant clients call the gateway only.
+4. **.NET microservices** — separate Tenant Management, Accounting, Import, and Reporting services behind the gateway. The Accounting service owns ledger rules and the accounting database; Import and Reporting call its service contracts rather than querying its database directly.
+5. **PostgreSQL** — two databases: Tenant Management for tenant directory, memberships, and roles; Accounting for tenant profiles, chart, journals, evidence metadata, import batches, report runs, and reports. The two owning services alone connect to their respective databases. See [Decision 0008](../decisions/0008-control-plane-and-accounting-databases.md).
+6. **Document storage** — Azurite in development; Azure object storage in production. Store object references and metadata in PostgreSQL, with tenant-scoped access and lifecycle rules.
+7. **RabbitMQ workers** — queued imports, receipt/document processing, and report rendering. Jobs use tenant-scoped resource IDs, durable status, bounded retries, dead-letter handling, and correlation IDs. A transactional outbox publishes jobs created alongside database state changes.
+8. **SignalR status channel** — authenticated API hub pushes minimal status-change notifications for queued work; the Angular client fetches authoritative state from the API and polls during disconnection. SignalR prefers WebSockets and can fall back to other transports.
+9. **Report renderer** — deterministic output from a consistent ledger snapshot, with template/version metadata and A4 PDF plus spreadsheet export.
+10. **Assistance service (V1)** — OCR/document preprocessing and structured extraction using a small model served by local Ollama. The accounting policy engine validates the result; the model never directly writes ledger entries.
 
-## Suggested service boundary for first release
+## V1 service boundaries
 
-Start with a modular .NET application and a separate background worker process. Keep clear module boundaries (identity/access, society profile, ledger, evidence, reports, assistance). Split into independently deployed microservices only when scale, team ownership, or operational needs justify the added complexity.
+Use an API gateway and four independently deployable business services: Tenant Management, Accounting, Import, and Reporting. Tenant Management owns the tenant database; Accounting owns the accounting database. Import and Reporting do not share credentials or connect directly to the Accounting database; they use versioned Accounting service contracts for persistence and reads. Add asynchronous workers to Import and Reporting when those flows are implemented. Keep the two-database design for V1 and revisit additional service-owned stores only if independent scaling or data ownership requires them.
+
+Do not add distributed caching to the first tenant/profile increment. If measurements later justify a cache, use tenant-scoped keys and versioned invalidation. Never cache authorization decisions across membership or tenant lifecycle changes; keep the accounting database authoritative for balances and reports.
 
 ## Key flows
 
@@ -33,6 +38,10 @@ User input/upload → file validation and safe storage → text/field extraction
 
 Authorized user requests report → API checks tenant, period, and access → consistent data snapshot/version is recorded → job queued → worker generates requested formats → status and download are tenant-scoped and audited.
 
+### Historical import processing
+
+Authorized Write user uploads an import file → API stores it privately and creates an import batch/outbox message → RabbitMQ dispatches the job → worker validates rows and writes accepted activity and progress to Accounting → worker records a status-event outbox item → notification consumer sends a minimal SignalR event to authorized users → UI fetches authoritative batch state from the API and displays progress/errors. The UI polls while disconnected and reloads state on reconnect. Queue delivery/retries must not post the same row twice within the same batch. V1 does not detect equivalent rows across separate uploads; re-importing an accepted row may create a duplicate.
+
 ## AI/RAG boundary
 
 V1 uses a small model served locally by Ollama for extraction/classification of income receipts and paid-bill evidence. Receipt contents are not sent to an external LLM endpoint. Use OCR where needed to convert scanned receipts into text, then request constrained structured output, apply deterministic rule validation, show uncertainty, and require human review. RAG is not required for simple transaction parsing unless there is a curated, versioned rules/knowledge corpus; retrieval must never be treated as authority for posting. For account suggestions, the server supplies only the active tenant's chart and approved mappings. Do not expose any other tenant's accounts or ledger examples to the model. Treat document text as untrusted; return a proposed category for server-side resolution, never trust a model-supplied account ID. Reject any reference outside the authorized tenant and leave unmatched classifications unresolved. AI cannot create chart accounts or post ledger entries.
@@ -43,9 +52,9 @@ Target modern .NET / ASP.NET Core 11, the latest release as of 27 November 2026.
 
 ## Open decisions
 
-- Azure deployment region, data residency expectations, and production object-storage service.
-- Concrete OAuth/OIDC provider, MFA, recovery, and product-company platform-admin permissions.
-- Single database with tenant keys versus stronger per-tenant isolation.
+- Exact Azure India region, data residency expectations, and production object-storage service.
+- Concrete OAuth 2.0/OIDC provider and account-recovery workflow. Product Admin MFA is not required; initial Product Admin access uses a unique temporary provider-managed password that must be changed at first login.
+- Whether to move the two databases to separate PostgreSQL servers for stronger isolation/recovery. V1 starts with one Azure PostgreSQL server; exact region and service choices remain open.
 - Select the small Ollama model and OCR implementation; benchmark representative receipts and paid-bill evidence, including Marathi/English if those are expected in the pilot.
 - PDF/XLSX library and report-template versioning strategy.
 - Detailed PostgreSQL RLS policy and database-role design.

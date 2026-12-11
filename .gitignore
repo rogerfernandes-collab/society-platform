@@ -1,0 +1,21 @@
+# .NET
+**/bin/
+**/obj/
+.dotnet-cli/
+
+# Node / Angular
+node_modules/
+dist/
+.angular/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+secrets/
+
+# IDE
+.vs/
+.idea/
+*.user
+*.suo

@@ -17,9 +17,9 @@ Transaction capture needs consistent handling for reimbursements and receipts.
 
 ## Consequences and remaining details
 
-- Capture claimant, claim/reference, purchase date, purpose, payment date/account, original receipt(s), and reimbursement payment evidence.
+- Optional fields may include claimant, claim/reference, purchase date, purpose, payment date/account, original receipt(s), and reimbursement payment evidence. They are not required to post in V1.
 - Avoid double-counting: the reimbursement should not also be recorded as a separate expense transaction for the same purchase.
-- Pilot accountant to confirm which reimbursement fields/evidence are mandatory and whether claim approval is required.
+- Refine reimbursement fields and any claim-approval workflow in a later phase if the pilot requires them.
 - Receipt series rules, reset behavior, printed template, cancellation/reissue behavior, and sequence width are later-phase requirements.
 
 ## References

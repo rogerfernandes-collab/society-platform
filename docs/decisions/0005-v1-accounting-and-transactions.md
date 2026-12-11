@@ -29,7 +29,7 @@ The accounting core needs a defined V1 entity segment, accounting basis, onboard
 - Seed the starter chart with the income and expense account groupings; pilot accountant approval and tenant chart management permissions remain to be defined.
 - Confirm applicable opening accounts and evidence/review expectations with the pilot accountant; FY default/lock and mid-year onboarding behavior are decided in Decision 0007.
 - Define the prior-year transaction import format, account mapping, validation, and control totals.
-- Confirm reimbursement required fields and evidence with the pilot accountant; V1 requires claimant, claim reference, and receipt/claim evidence before posting.
+- Reimbursement metadata and evidence fields are optional in V1; the account treatment is separate as set out in Decision 0007.
 - Application-issued receipts and receipt numbering are deferred from V1; externally issued receipts may be uploaded as evidence.
 - Keep unpaid bills, unreceived income, accruals, and hybrid accounting out of V1 cash-basis posting.
 - See [decision 0007](0007-v1-capture-and-tenant-setup.md) for the clarified V1 transaction and tenant-setup rules.

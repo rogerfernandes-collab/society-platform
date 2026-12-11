@@ -9,6 +9,7 @@ This folder is the project knowledge base. Status and source confidence are stat
 - [Requirements](product/requirements.md)
 - [Roadmap](product/roadmap.md)
 - [Build readiness and open business decisions](product/build-readiness.md)
+- [Phase 1 readiness review](product/phase-1-readiness-review.md)
 - [V1 report samples](product/report-samples.md)
 - [V1 implementation phases](product/implementation-phases.md)
 - [V1 module implementation plan](product/v1-module-implementation-plan.md)
@@ -24,6 +25,7 @@ This folder is the project knowledge base. Status and source confidence are stat
 ## System design
 
 - [Architecture](architecture/overview.md)
+- [Technical architecture and module flow diagrams](architecture/technical-architecture-diagrams.md)
 - [Data model](architecture/data-model.md)
 - [Ledger schema proposal](architecture/ledger-schema.md)
 - [Entity relationship diagram](architecture/entity-relationship.md)
@@ -42,6 +44,7 @@ This folder is the project knowledge base. Status and source confidence are stat
 ## Decisions
 
 - [Decision log and template](decisions/README.md)
+- [Decision 0010: microservice boundaries and caching](decisions/0010-v1-microservice-boundaries-and-caching.md)
 
 ## Document conventions
 

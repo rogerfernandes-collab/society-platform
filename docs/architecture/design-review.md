@@ -4,11 +4,11 @@
 
 ## Summary
 
-The proposed direction suits the first SaaS release with refinements: a modular .NET application and one background worker, PostgreSQL as the accounting source of truth, private object storage for evidence/exports, and deterministic report generation. Do not split into microservices initially.
+The selected direction is an API Gateway with separate Tenant Management, Accounting, Import, and Reporting microservices. Tenant Management owns the tenant database; Accounting owns the accounting database and remains the source of truth for financial records. Import and Reporting use Accounting service contracts and do not connect directly to the Accounting database. See the [technical architecture diagrams](technical-architecture-diagrams.md).
 
 The journal header plus balanced journal lines is the right foundation for books and financial statements. The main risks are incomplete accounting and statutory decisions, ambiguous permissions, and report reproducibility, rather than the database choice. See the [logical ERD](entity-relationship.md).
 
-The latest product direction adds a meaningful access boundary: Product Admin can manage tenant lifecycle and users but must not access accounting data or evidence. The identity/control-plane and accounting stores should therefore be separated logically and authorized independently. Whether that requires separate PostgreSQL databases, separate clusters, or a control-plane store plus shared tenant-scoped accounting database is an operational decision still open.
+The product owner has decided on two databases: a Control Plane database for tenant/user/access administration and an Accounting database for tenant profiles and financial records. Product Admin must not access the Accounting database or evidence. Production hosting is Azure in India; choose an available India region and Azure services during deployment design.
 
 ## Database review
 
@@ -41,27 +41,41 @@ In a shared database, a tenant setting checked by RLS guards against accidental 
 
 The product-company administration capability should have no routine credentials or query path into accounting tables. Recommended starting design:
 
-- Keep product tenant provisioning, platform-admin assignments, and tenant-user lifecycle in an identity/control-plane store or schema with separate service credentials.
-- Keep tenant profiles needed for accounting, chart of accounts, opening balances, journals, evidence metadata, and reports in the accounting data store, guarded by tenant-aware keys and PostgreSQL RLS.
+- **Control Plane database:** tenant registry and lifecycle, platform-admin role assignments, tenant-user membership/invitation/deactivation, and the access level plus Tenant Admin flag. Authentication credentials remain with the identity provider; store only provider subject identifiers and application authorization metadata.
+- **Accounting database:** tenant accounting profile and registration data, committee/trustee/signatory profile, FY and precision settings, chart/default mappings, opening journals, transactions/journal lines, evidence metadata, import batches, and report data. Protect tenant rows with tenant-aware keys and PostgreSQL RLS.
+- Control Plane generates the canonical `tenant_id`; copy the same UUID into the Accounting tenant-root row. Each database enforces its own foreign keys. Cross-database references are checked by the API and a resumable provisioning/reconciliation workflow, not by cross-database constraints.
+- Give the Product Admin module credentials only for the Control Plane database. Tenant APIs may use both stores through separate repositories/credentials: first authorize identity and tenant membership in the Control Plane, then set tenant context and query the Accounting database.
+- Use the immutable tenant UUID from the Control Plane as the shared identifier. Do not create cross-database foreign keys; validate tenant references in the application and provisioning workflow.
 - Provision or deactivate tenant access through a narrow service/API boundary; do not expose accounting rows to the Product Admin UI. Tenant user administration can update identity/membership state without granting product staff access to financial content.
 - Store evidence in private object storage with API-mediated authorization; use tenant-scoped job references for AI and report processing. Product Admin must not receive signed object URLs or document content.
 
-For the first deployment, a separate control-plane database and accounting database provide a clear credential and backup/restore boundary, at modest operational cost. If deployment simplicity is more important, separate schemas and database roles on one PostgreSQL cluster are a reasonable interim step, but they are a weaker operational boundary and still share cluster-level administrators, backups, and failure domains. A separate database per tenant is not recommended by default for V1; reserve it for customers with stronger isolation or recovery requirements. Confirm cost, recovery objectives, support model, and data residency before selecting the physical topology.
+For V1, use these two separate databases on one Azure Database for PostgreSQL Flexible Server, with distinct database roles and credentials. A database is a logical container within one PostgreSQL server: both databases share server compute, storage capacity, network endpoint, and server-level administration. A separate PostgreSQL server provides stronger resource, credential, network, and backup/HA isolation, but adds cost and operations. Start with two databases on one server; revisit separate servers if compliance, recovery, scale, or threat-model requirements call for stronger isolation. Azure Flexible Server supports multiple databases per server. [Azure PostgreSQL server concepts](https://learn.microsoft.com/en-us/azure/postgresql/configure-maintain/concepts-servers)
+
+Tenant provisioning spans both databases and is not one atomic database transaction. Create a provisioning state and canonical UUID in Control Plane, seed the tenant root/settings/chart in Accounting using that UUID, then activate the tenant and send the initial-admin invitation. Make provisioning resumable by tenant ID and operation ID; failures remain pending for retry/reconciliation. Disable first blocks access in Control Plane and invalidates active application sessions, then updates the Accounting tenant state. Authorization checks current tenant status on requests so a still-valid identity-provider token cannot restore access to a disabled tenant. Reactivation is a Product Admin action. Product Admin never needs to query accounting rows to manage lifecycle. No cross-database foreign key can enforce the shared tenant reference.
 
 ## Architecture review
 
 | Area | Assessment | Recommendation |
 |---|---|---|
 | Angular | Fits browser experiences for tenant users and product administrators. | Keep separate authorization boundaries in UI and API; the UI is not the security boundary. |
-| ASP.NET Core / .NET 11 | Suitable for the modular API. [Microsoft lists .NET 11](https://dotnet.microsoft.com/en-us/platform/support/policy) as released 10 November 2026, STS through 14 November 2028; .NET 10 is LTS through the same date. | The selected latest-version preference supports .NET 11; plan annual upgrades and verify runtime support for the selected Azure hosting service. |
-| PostgreSQL | Strong fit for relational accounting, transactions, constraints, and RLS. | Shared schema/database with tenant keys and RLS is reasonable for V1; keep migration and runtime roles separate. |
-| Background work | Report rendering and document processing can be slow and should be asynchronous. | One worker plus transactional outbox; idempotent retries and dead-letter handling. Store only tenant ID and authorized resource references in messages. |
+| ASP.NET Core / .NET 11 | Suitable for the gateway and independently deployed APIs. [Microsoft lists .NET 11](https://dotnet.microsoft.com/en-us/platform/support/policy) as released 10 November 2026, STS through 14 November 2028; .NET 10 is LTS through the same date. | Use .NET 11 as selected; plan annual upgrades and verify runtime support for the selected Azure hosting service. |
+| PostgreSQL | Strong fit for relational accounting, transactions, constraints, and RLS. | Two databases on one Azure Flexible Server: Control Plane and Accounting. Use distinct credentials/roles; apply tenant keys and RLS in Accounting. |
+| Service topology | Tenant Management, Accounting, Import, and Reporting have distinct responsibilities. | Put an API Gateway in front. Tenant Management owns the tenant DB; Accounting owns the accounting DB. Import and Reporting call Accounting contracts and never access its DB directly. Keep journal posting atomic inside Accounting. |
+| Background work | Import, report rendering, and document processing can be slow and should be asynchronous. | Service-owned workers plus transactional outbox; idempotent queue retries and dead-letter handling. Store only tenant ID and authorized resource references in messages. |
 | RabbitMQ | Capable, but adds broker operation/patching work if the deployment is Azure-only. | Keep if already operated or portability is important; otherwise compare [managed Azure Service Bus](https://learn.microsoft.com/azure/well-architected/service-guides/azure-service-bus) for cost, delivery/retry needs, and team operations before selecting. |
 | Object storage | Required for durable private evidence and generated exports. | Private containers, opaque keys, malware scanning, one-year-after-FY evidence retention, deletion workflow, and short-lived links after API authorization. |
 | AI assistance | Required in V1 for income receipts and paid-bill evidence, while remaining separable from accounting correctness. | Sequence after the manual path is usable. Scope chart retrieval to the active tenant; treat receipt text as untrusted; resolve proposals against that tenant's chart; reject foreign references and require explicit Write-user review before posting. |
 | Observability | Needed for troubleshooting and operational support. | Structured logs, metrics, traces, API/worker correlation, redaction, access controls, and retention; never log document content or credentials. |
 
-A modular monolith keeps journal posting, audit, and outbox writes atomic in one database transaction. The worker handles slow jobs asynchronously. Split modules only when scale, independent deployment, or team ownership justify the added operational burden.
+Keep all journal validation and posting inside the Accounting service so each journal and its lines commit atomically in one database transaction. Import and Reporting remain separate services but use versioned Accounting API/event contracts for financial reads and writes. No service may directly modify another service's tables.
+
+### Microservice boundaries and caching
+
+The service split is a selected product architecture. It brings independent deployment/scaling and clear data-access boundaries, with added operational work: network failure handling, versioned contracts, distributed tracing, deployment/monitoring, and repeated tenant authorization. Keep journal-line creation and posting atomic within Accounting; do not distribute one journal transaction across services.
+
+Caching is not required for the first tenant/profile increment. Start without Redis and measure. If a cache becomes useful, limit it to versioned reference data or report/read-model results with tenant-scoped keys and explicit invalidation. Do not cache credentials, tenant authorization decisions, document/AI context, or live ledger balances. Tenant disable and membership changes must take effect immediately; Accounting remains the financial source of truth.
+
+Do not add further services unless independent scaling, release cadence, fault isolation, or a distinct security boundary justifies them. Use versioned message/API contracts, transactional outbox, tenant-scoped job references, and explicit data ownership. Import and Reporting must use Accounting APIs rather than shared-table access. The two-database V1 choice means the Accounting service owns import batch/report-run persistence exposed through narrow service contracts; revisit service-owned workflow stores only if operational evidence justifies more databases.
 
 ## Decisions still needed
 

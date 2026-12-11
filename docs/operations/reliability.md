@@ -10,7 +10,7 @@
 
 ## Background jobs
 
-Report jobs need durable status, idempotency keys, bounded retries, dead-letter handling, tenant-scoped authorization, and trace/correlation IDs. Workers must handle duplicate delivery safely.
+Report and import jobs need durable status, bounded retries, dead-letter handling, tenant-scoped authorization, and trace/correlation IDs. Workers must handle duplicate delivery safely. Import worker retry safety is per batch/row; this technical safeguard is distinct from cross-upload transaction duplicate detection, which is excluded from V1.
 
 ## Backups and recovery
 

@@ -55,7 +55,7 @@
 | 5920 | Repairs and maintenance | Expense | Yes | Proposed V1 account; pilot accountant to approve. |
 | 5930 | Food and beverages | Expense | Yes | Proposed V1 account; pilot accountant to approve. |
 | 5940 | Maintenance materials | Expense | Yes | Proposed V1 account; pilot accountant to approve. |
-| 5950 | Reimbursements | Expense | Yes | Separate V1 reimbursement expense account; claimant, claim reference, and evidence required. |
+| 5950 | Reimbursements | Expense | Yes | Separate V1 reimbursement expense account; category-specific details and evidence remain optional. |
 | 5960 | Miscellaneous expenditure | Expense | Yes | Proposed V1 account; pilot accountant to approve. |
 
 ## Opening-balance applicability

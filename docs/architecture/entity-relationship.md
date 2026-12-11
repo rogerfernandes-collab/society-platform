@@ -4,12 +4,18 @@
 
 All tenant-owned entities carry tenant_id. Use tenant-aware composite primary/foreign keys as well as PostgreSQL RLS. Identity records are global; a membership grants tenant access. Product-company roles are separate from tenant access.
 
+This is a combined logical ERD across two physical PostgreSQL databases. `USER_IDENTITY`, `TENANT_MEMBERSHIP`, `PLATFORM_ROLE_ASSIGNMENT`, and tenant lifecycle/provisioning records belong to the **Control Plane** database. The tenant's accounting profile, chart, periods, opening journal, ledger, evidence metadata, imports, reports, and accounting configuration belong to the **Accounting** database. The Control Plane owns the canonical tenant UUID; use that value in Accounting rows, but do not model cross-database foreign keys. The identity provider owns credentials; application databases store subject references and authorization data only. See [database responsibility and provisioning guidance](design-review.md).
+
+Integrity rule: Control Plane `TENANT.tenant_id` is the canonical UUID. Provision the identical UUID into Accounting `TENANT.tenant_id`. Foreign keys from memberships to tenants are local to Control Plane; foreign keys from accounting rows to the tenant root and peer accounting rows are local to Accounting and include `tenant_id`. The API authorizes the membership before accounting access. A provisioning state machine and reconciliation process detect/retry a tenant that exists in only one database. Cross-database referential integrity is application-enforced, not database-FK-enforced.
+
 ## Core ledger, security, reporting
 
 ~~~mermaid
 erDiagram
     TENANT ||--o{ TENANT_MEMBERSHIP : grants
+    ACCESS_LEVEL_MASTER ||--o{ TENANT_MEMBERSHIP : controls
     USER_IDENTITY ||--o{ TENANT_MEMBERSHIP : joins
+    PLATFORM_ROLE_MASTER ||--o{ PLATFORM_ROLE_ASSIGNMENT : grants
     USER_IDENTITY ||--o{ PLATFORM_ROLE_ASSIGNMENT : holds
     ENTITY_TYPE_MASTER ||--o{ TENANT : classifies
     TENANT ||--o{ TENANT_REGISTRATION : has
@@ -124,9 +130,15 @@ erDiagram
     TENANT_MEMBERSHIP {
         uuid tenant_id PK,FK
         uuid user_id PK,FK
-        string access_level
+        uuid access_level_id FK
         boolean is_tenant_admin
         uuid status_id FK
+    }
+    ACCESS_LEVEL_MASTER {
+        uuid access_level_id PK
+        string code UK
+        string display_name
+        boolean is_active
     }
     MEMBERSHIP_STATUS {
         uuid status_id PK
@@ -136,7 +148,13 @@ erDiagram
     }
     PLATFORM_ROLE_ASSIGNMENT {
         uuid user_id PK,FK
-        string platform_role PK
+        uuid platform_role_id PK,FK
+    }
+    PLATFORM_ROLE_MASTER {
+        uuid platform_role_id PK
+        string code UK
+        string display_name
+        boolean is_active
     }
     ACCOUNTING_PERIOD {
         uuid tenant_id PK,FK

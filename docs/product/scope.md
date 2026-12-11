@@ -24,7 +24,7 @@ Initial supported transaction categories are:
 - **Expenses:** rent payments, utility bills, repairs and maintenance, meeting expenses, food and beverages, maintenance materials, miscellaneous expenditure, reimbursements.
 - **Transfer:** retain the previously specified transfer transaction so moving funds between the tenant's own accounts does not count as income or expense.
 
-The minimum transaction form requires date, transaction type (income, expense, or own-account transfer), amount, free-text description, and one or more account allocations. The system creates balanced debit/credit lines and rejects a transaction unless total debits equal total credits. Tenant Admin configures default ledger accounts per transaction type; users may override them while booking. Category-specific metadata and evidence are optional except reimbursement claimant, claim reference, and receipt/claim evidence, which are required before posting.
+The minimum transaction form requires date, transaction type (income, expense, or own-account transfer), amount, free-text description, and one or more account allocations. The system creates balanced debit/credit lines and rejects a transaction unless total debits equal total credits. Tenant Admin configures default ledger accounts per transaction type; users may override them while booking. Category-specific metadata and evidence are optional in V1, including for reimbursement transactions; reimbursements use a separate expense account.
 
 V1 is initially offered to Trust and Society tenant profiles in Maharashtra. No statutory eligibility verification or legal-status decision is part of V1; see [decision 0003](../decisions/0003-v1-maharashtra-scope.md).
 
