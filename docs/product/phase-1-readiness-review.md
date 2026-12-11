@@ -53,6 +53,16 @@ Phase 1A UI and API work can begin with local development authentication while t
 - Transaction-category details and evidence are optional in V1, including reimbursement metadata. Reimbursements still map to a separate expense account.
 - Troubleshooting/security logs are in scope. A durable business/accounting audit trail is not.
 
+## Phase 1A test acceptance gate
+
+- Unit tests cover tenant provisioning state transitions, role checks, and profile/registration validation rules.
+- PostgreSQL integration tests prove Tenant Management and Accounting use separate databases, provisioning uses the same canonical tenant UUID, and partial provisioning can be retried without duplicate tenant roots.
+- Authorization tests prove Product Admin directory responses contain only name/type/status and cannot read accounting data or evidence; cross-tenant profile access is denied.
+- Lifecycle tests prove disabling blocks requests for existing as well as new sessions, and reactivation restores authorized access without removing data.
+- Contract tests cover Gateway routing and versioned Tenant Management ↔ Accounting provisioning calls, including failure responses.
+- End-to-end tests cover tenant create → initial Tenant Admin access → profile completion → disable/reactivate.
+- All required checks run in CI on pull requests; failures block merge. No fixed coverage percentage is required for V1.
+
 ### Phase 1B — Governance profile records (if retained in the first profile milestone)
 
 - Committee members, trustees, designations, effective dates, and report signatories.

@@ -91,6 +91,10 @@ Enforce document visibility (uploader or Tenant Admin only) and cross-tenant bou
 - **REQ-037 — Sensitive data protection in logs:** Logs exclude credentials, tokens, document contents, raw prompts/extracted text, and unnecessary financial/member details. Tenant-identifiable log access and exports are restricted and audited under a defined retention policy.
 - **REQ-038 — Audit separation (future):** A durable accounting audit trail is deferred beyond V1. Operational troubleshooting logs remain in V1 and are not treated as an accounting audit trail.
 
+## Quality and automated verification
+
+- **REQ-066 — Automated testing:** Every phase must include automated tests at the appropriate layers. Unit tests cover deterministic domain and application rules, including balanced journal construction, amount precision/rounding, financial-year constraints, account mapping, and permission decisions. Integration tests use PostgreSQL to verify migrations, constraints, transaction boundaries, tenant isolation/RLS, and each service's database ownership. Contract tests verify versioned gateway-to-service and service-to-service APIs/events. End-to-end tests cover the phase's highest-risk user journeys. Tests run in CI for every pull request; a failing build or required test blocks merge. Do not impose a numeric coverage threshold in V1; require tests for changed business rules and security boundaries.
+
 ## Reports and exports
 
 See [statutory reports and export specifications](reports-exports.md) for the report catalogue and report-specific capture dependencies.
