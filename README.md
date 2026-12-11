@@ -13,7 +13,7 @@ Phase 1A scaffolding started; tenant and accounting behaviors are not implemente
 - Conventional double-entry books with manual and chat-assisted transaction drafting.
 - Human confirmation before AI-assisted entries are posted.
 - Accountant-review workpapers and A4 PDF/Excel output.
-- Proposed stack: Angular, ASP.NET Core 11 APIs, PostgreSQL, RabbitMQ, Azurite locally, Azure storage in production. The local machine now has the .NET 11 SDK installed.
+- Proposed stack: Angular with Angular Material (MIT), ASP.NET Core 11 APIs, PostgreSQL, RabbitMQ, Azurite locally, Azure storage in production. The local machine now has the .NET 11 SDK installed.
 
 ## Local scaffold
 

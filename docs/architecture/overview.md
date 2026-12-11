@@ -11,7 +11,7 @@ Multi-tenant SaaS web application. Each trust/society customer is a tenant. The 
 
 ## Logical components
 
-1. **Angular applications/workspaces** — separate product-company tenant administration and trust-tenant profile, committee, manual accounting, chat-assisted entry, evidence upload, and reports.
+1. **Angular application/workspaces** — Product Admin and tenant experiences built with Angular Material. An application-owned Sass theme defines brand colors, typography, density, and shared component styles; avoid paid theme dependencies. See [Decision 0011](../decisions/0011-angular-theming-and-component-library.md).
 2. **Identity provider** — OAuth 2.0 / OpenID Connect integration; product-company platform roles and trust-tenant membership/access levels are separate concerns.
 3. **ASP.NET Core API Gateway** — the public API entry point for routing, request limits, correlation IDs, and shared edge policies. Product Admin and Tenant clients call the gateway only.
 4. **.NET microservices** — separate Tenant Management, Accounting, Import, and Reporting services behind the gateway. The Accounting service owns ledger rules and the accounting database; Import and Reporting call its service contracts rather than querying its database directly.
