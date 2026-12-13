@@ -8,7 +8,7 @@ Financial books, registration details, home/contact details of committee members
 
 ## Identity and roles
 
-Provision client tenants and initial access through an authorized product-company platform administrator. Use OAuth 2.0 with OpenID Connect (OIDC); the concrete provider and recovery flow remain to be selected. Product Admin does not require MFA. The first Product Admin receives a unique temporary password managed by the identity provider and must change it at first login. Enforce tenant membership and least privilege in the API.
+Provision client tenants and initial access through an authorized product-company platform administrator. Use Keycloak as the OAuth 2.0 / OpenID Connect provider. Product Admin does not require MFA in V1. The first Product Admin receives a unique temporary password managed by Keycloak and must change it at first login. Enforce tenant membership and least privilege in the API. Production account recovery and Keycloak hosting/operations remain to be designed.
 
 ## Tenant isolation
 

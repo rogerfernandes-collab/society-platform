@@ -4,7 +4,7 @@
 
 ## Recommendation
 
-The specifications are sufficient to start the Product Admin and tenant-profile UI/API skeleton. The product decisions below settle the Phase 1A scope; a concrete identity provider remains to be selected. Keep Phase 1 bounded to provisioning tenants, inviting the first Tenant Admin, and completing the agreed tenant profile. Put FY settings, chart setup, and the opening journal in a following accounting-setup increment.
+The specifications are sufficient to start the Product Admin and tenant-profile UI/API skeleton. Keycloak is selected as the OIDC identity provider and the local development realm/API validation seam are scaffolded. Keep Phase 1A bounded to provisioning tenants, inviting the first Tenant Admin, and completing the agreed tenant profile. Put FY settings, chart setup, and the opening journal in a following accounting-setup increment.
 
 ## Already decided
 
@@ -19,7 +19,7 @@ The specifications are sufficient to start the Product Admin and tenant-profile 
 
 | # | Question to settle | Suggested V1 default | Why it blocks or affects Phase 1 |
 |---|---|---|---|
-| 1 | Which concrete identity provider will implement sign-in? | Use OAuth 2.0 with OpenID Connect (OIDC). Bootstrap the first Product Admin with a unique temporary password managed by the provider, require password change at first login, and do not require MFA. | OAuth 2.0 alone is an authorization framework; OIDC supplies authentication identity/claims. The concrete provider is needed before production sign-in. |
+| 1 | What production Keycloak hosting and recovery model will we use? | Local development uses Docker; keep Keycloak behind HTTPS in production and design its database, backup/HA, secrets, operations, and account recovery before deployment. | The provider is selected; production operating topology affects infrastructure, recovery, and support. It does not block local Phase 1A work. |
 | 2 | Which detailed fields, effective-date rules, and designation values belong in Phase 1B governance records? | Specify these during Phase 1B design; they do not block Phase 1A. | Committee members, trustees, designations, and signatories have been assigned to Phase 1B. |
 
 ## Spec review findings addressed
@@ -41,7 +41,7 @@ The specifications are sufficient to start the Product Admin and tenant-profile 
 - Angular route guards, known legacy redirects, 404/access-denied/error states, and SPA deep-link fallback.
 - Structured operational logs for provisioning and sign-in failures.
 
-Phase 1A UI and API work can begin with local development authentication while the production identity provider is selected. Keep the auth boundary behind OIDC-compatible interfaces. Authentication secrets stay in the provider; do not store the temporary password in either application database. Use a unique temporary password per account, not one shared default password.
+Phase 1A UI and API work can use the local Keycloak realm. Keep the app coupled to OIDC contracts rather than provider-specific password flows. Authentication secrets stay in Keycloak; do not store the temporary password in either application database. Use a unique temporary password per account, not one shared default password.
 
 ## Confirmed decisions for Phase 1
 

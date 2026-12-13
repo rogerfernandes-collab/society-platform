@@ -41,7 +41,7 @@
 - Product Admin can provision tenants, manage tenant users, and disable/reactivate tenants, but cannot access tenant accounting data or documents.
 - Product Admin enters tenant name, Trust/Society type, and initial admin email. Its directory shows tenant name, type, and lifecycle status only; the Accounting database owns the authoritative organization profile.
 - Product Admin may disable/reactivate a tenant. Disable blocks tenant API requests immediately and invalidates active application sessions while preserving tenant data.
-- Use OAuth 2.0 with OIDC for sign-in; the concrete provider remains to be selected. Product Admin does not require MFA. Bootstrap the first Product Admin with a unique temporary password managed by the provider and force a password change at first login. Do not store credentials in application databases.
+- Use Keycloak with OIDC for sign-in. Product Admin does not require MFA in V1. Bootstrap the first Product Admin with a unique temporary password managed by Keycloak and force a password change at first login. Do not store credentials in application databases. See [Decision 0012](0012-keycloak-identity-provider.md) for local setup and production items still open.
 - Control Plane and Accounting are separate PostgreSQL databases under [Decision 0008](0008-control-plane-and-accounting-databases.md); the Control Plane owns the canonical tenant UUID.
 
 ## Consequences and remaining decisions

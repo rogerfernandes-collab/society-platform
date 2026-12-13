@@ -6,7 +6,7 @@ See the broader [entity relationship diagram](entity-relationship.md) and [desig
 
 ## Core choice
 
-Use one canonical `journal_entries` record for a captured transaction and its ledger posting. Its `journal_lines` represent the accounting effect. A journal entry can be a draft while the user reviews it; only posted entries feed books and financial reports. This avoids keeping a separate “transaction amount” record that can drift from the ledger.
+Use one canonical `journal_entries` record for a captured transaction and its ledger posting. Its `journal_lines` represent the accounting effect. A journal entry can be a draft while the user reviews it; only posted entries feed books and financial reports. This avoids keeping a separate “transaction amount” record that can drift from the ledger. The journal header references the controlled `transaction_type_master` (`INCOME`, `EXPENSE`, `TRANSFER`); transaction amount totals are derived from its lines, not copied into a second authoritative amount field.
 
 Chat/document extraction fills a draft journal entry. A Write user reviews and confirms it; V1 has no separate Checker approval. The model never creates or posts journal lines.
 
@@ -25,7 +25,20 @@ erDiagram
     ACCOUNTS ||--o| BANK_ACCOUNTS : maps_to
 ```
 
-All tenant-owned tables carry `tenant_id`. User identities/memberships are separate from accounting data. The database and API both enforce that linked rows belong to the same tenant.
+All tenant-owned tables carry `tenant_id`. User identities/memberships live in the separate Tenant Management database. Cross-database tenant and actor identifiers (for example `created_by`, `posted_by`, `uploaded_by`) are UUID values enforced by service authorization and provisioning/reconciliation workflows, never cross-database foreign keys. Accounting-local references use tenant-aware foreign keys. The API and PostgreSQL RLS both enforce tenant scope.
+
+### Tenant profile, contacts, addresses, and accounting settings
+
+Keep the authoritative profile in Accounting, separate from the minimal tenant directory in Tenant Management. Use `tenant_addresses` and `tenant_contacts` as tenant-scoped, effective-dated child collections; `address_kind`/`contact_kind` identify registered/correspondence or primary/accounting contact. `tenant_accounting_settings` is one-to-one with the Accounting tenant root and contains:
+
+- Financial-year start/end, initially defaulted to 1 April–31 March. Setup may configure the dates and locks them against ordinary edits after the first booked transaction.
+- `amount_decimal_places`, constrained to 2 or 4, default 2; monetary storage remains `numeric(18,4)`.
+- INR currency and cash-basis accounting in V1.
+- `commenced_in_current_fy` plus the applicable FY start date; this controls prior-year comparative display and does not waive opening balances.
+
+### Controlled transaction types and tenant defaults
+
+Seed `transaction_type_master` with `INCOME`, `EXPENSE`, and `TRANSFER`; these are controlled reference rows, not arbitrary strings or PostgreSQL enum literals. `journal_entries.transaction_type_id` is a local FK to this master. `tenant_transaction_account_defaults` maps each tenant/type/line-role to its suggested account. At entry time, the user can override the suggested accounts. The API validates all selected accounts against the same tenant chart and builds balanced lines. A transaction header is useful for filtering/listing income, expense, and transfers; accounting balances still come exclusively from posted journal lines.
 
 ## Proposed tables
 
@@ -71,7 +84,7 @@ One captured financial event or journal adjustment.
 
 - `tenant_id`, `entry_id` — composite primary key.
 - `entry_number` — human-readable number, unique within tenant (numbering policy to be decided).
-- `entry_kind` — receipt, payment, transfer, asset/investment movement, adjustment, opening balance, or other approved kind.
+- `transaction_type_id` — required FK to the controlled transaction-type master (income, expense, or transfer for V1). Origin (`source_kind_id`) and workflow status are separate concepts; neither should be overloaded as transaction type.
 - `transaction_date` — effective accounting date; `document_date` may differ.
 - `period_id` — period containing the effective date.
 - `status_id` — UUID foreign key to `journal_entry_statuses`; states include draft, posted, and void (void only before posting). Posted corrections use a new reversing/correcting entry, not a mutation.
@@ -127,15 +140,17 @@ Stores the provenance of chat/document-assisted drafts without making the model 
 - Store document text only if a retention need is approved. If stored, apply the same tenant RLS, access, retention, and deletion controls as the source document.
 - No cross-tenant retrieval or shared training from tenant-specific records.
 
-### Historical transaction imports
+### Upload batches and historical transaction imports
 
 Prior-year and optional current-FY transaction imports are processed asynchronously through RabbitMQ and a background worker. The API stores the uploaded file privately and creates the import batch plus outbox message in one database transaction. A worker receives only tenant ID, batch ID, and correlation/job metadata; it establishes authorized tenant context and loads file/batch data from the database/storage. The UI reads durable batch state for progress and results. Normal manual entry starts in the current FY after opening balances are set.
 
-- Use a tenant-scoped historical import batch with source period, source document, template version, uploader, confirming Write user, control totals, and status.
-- Validate every imported transaction date, account allocation, tenant account reference, precision, and debit/credit balance. Preserve source rows, row-level error report, accepted-row counts, batch state, and control totals for UI progress/export.
+- Use a tenant-scoped `upload_batches` row for each spreadsheet file/queue job, with source period/import kind, private source object, template version, uploader and confirming Write-user UUIDs, control totals, progress counts, and controlled status. Actor UUIDs refer to Tenant Management and have no FK; service authorization verifies the actor.
+- Store each source row in `import_batch_rows`, including source row number/reference, normalized payload, controlled validation status, error code/detail, and the created journal-entry reference for accepted rows. This makes valid/invalid row state durable and exportable after processing.
+- Validate every imported transaction date, account allocation, tenant account reference, precision, and debit/credit balance. Show invalid rows in the UI and allow export for correction and re-upload; valid rows can be accepted independently. Check control totals (income, expenses, opening/closing cash and bank where supplied, and balanced debits/credits).
 - Imported transactions become journal entries marked with import source and batch provenance; do not present them as manually entered contemporaneous records.
 - Opening balances remain a separate onboarding flow and become balanced opening-balance journal entry/entries at the recorded cutover date.
 - Preserve the imported source and processing history. Queue redelivery/retries must be safe within one batch so already accepted row indices are not posted twice. V1 does not detect duplicates across separate import batches; a user re-uploading accepted rows may create duplicate activity.
+- An individual receipt or paid-bill file is an evidence document linked to a transaction, not an import batch. Evidence is private and visible only to its uploader and Tenant Admin, with the agreed 2 MB/type and one-year-after-FY retention limits.
 - Account suggestions are resolved by the API against the active tenant's chart; persist only validated tenant-owned references. Reject foreign-tenant references at draft update and posting. An unmatched suggestion remains unresolved; assistance cannot create chart accounts or post entries.
 ### `account_report_mappings`
 
@@ -145,9 +160,9 @@ Versioned mapping from account (and, if approved, transaction attributes) to rep
 - Unique mapping per account/report version as required by the reviewed format.
 - Preserve old versions so a prior year report can be reproduced.
 
-### `audit_events`
+### Operational diagnostics and future durable audit events
 
-Append-only events for entry draft creation/edit, submission, posting, reversal, document upload/download, report creation/export, and period close/reopen. Store tenant, actor, action, object IDs, timestamp, correlation ID, and carefully scoped change details. Do not put sensitive document contents or secrets in audit text.
+V1 requires structured operational logs, metrics, and traces with tenant/correlation context, redaction, restricted access, and defined retention. These are not an Accounting database `audit_events` table. A durable append-only business audit event subsystem (entry changes, posting, reversals, document access, reports, and period actions) is deferred; if added later, actor IDs remain opaque Tenant Management UUIDs and no document contents/secrets belong in event details.
 
 ## Illustrative SQL shape
 
@@ -158,7 +173,7 @@ CREATE TABLE journal_entries (
   tenant_id uuid NOT NULL,
   entry_id uuid NOT NULL,
   entry_number bigint NOT NULL,
-  entry_kind text NOT NULL,
+  transaction_type_id uuid NOT NULL REFERENCES transaction_type_master (transaction_type_id),
   transaction_date date NOT NULL,
   document_date date,
   period_id uuid NOT NULL,
@@ -205,7 +220,7 @@ Within one PostgreSQL transaction, the posting service should:
 1. Load the submitted draft under the authorized tenant and lock it against concurrent posting.
 2. Check authorized Write-user confirmation and posting permission, period open state, dates, active/postable accounts, required source fields, and evidence links.
 3. Check every journal line is valid and the sum of debits equals the sum of credits at the configured precision.
-4. Set `posted_by` and posting metadata, transition the entry to `posted`, and append an audit event containing the acting user identity.
+4. Set `posted_by` and posting metadata and transition the entry to `posted`. Emit structured operational telemetry with correlation ID; durable business audit events are deferred from V1.
 5. Commit all changes together. On any failure, roll back the entire posting.
 
 Report queries filter strictly to `status = 'posted'` and the selected tenant/period. Drafts and void drafts never affect the trial balance, general ledger, cash book, or statements. Add database enforcement (for example, triggers or tightly scoped posting functions plus grants) so a posted entry and its lines cannot be edited or deleted through ordinary application operations. Corrections are new linked reversal entries. Test cross-tenant access and attempts to mutate posted rows at the database boundary.
@@ -248,5 +263,5 @@ A ₹10,000 transfer from Bank A to Bank B has Bank B debited and Bank A credite
 
 ## Diagnostic logging is separate
 
-The `audit_events` table is the durable business audit trail. Operational logs should normally go to a dedicated logging/monitoring platform, not be mixed into ledger tables. Correlate events with request/trace IDs and job IDs, while keeping raw descriptions, evidence contents, prompts, and extracted text out of diagnostic logs.
+V1 operational logs go to a dedicated logging/monitoring platform, not into ledger tables. Correlate events with request/trace IDs and job IDs, while keeping raw descriptions, evidence contents, prompts, and extracted text out of diagnostic logs. A durable business audit trail is deferred and should be designed separately if brought into scope.
 

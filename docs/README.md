@@ -46,6 +46,7 @@ This folder is the project knowledge base. Status and source confidence are stat
 - [Decision log and template](decisions/README.md)
 - [Decision 0010: microservice boundaries and caching](decisions/0010-v1-microservice-boundaries-and-caching.md)
 - [Decision 0011: Angular theming and component library](decisions/0011-angular-theming-and-component-library.md)
+- [Decision 0012: Keycloak identity provider](decisions/0012-keycloak-identity-provider.md)
 
 ## Document conventions
 

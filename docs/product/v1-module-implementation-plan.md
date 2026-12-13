@@ -67,10 +67,18 @@ Suggested backend modules:
 - Private upload, scanning, OCR as needed, small local Ollama model, structured extraction, human review, then ordinary posting flow.
 - Do not send receipt contents to external LLM endpoints. Validate every account reference against the active tenant.
 
+## V1 release boundary and sequencing
+
+V1 is the release containing Increments 1A through 6; “Increment 1A” is only the first build slice. The order deliberately puts profile/provisioning, accounting setup, and manual posting before AI, imports, and reports, but does not remove those later increments from V1. The V1 report set is limited to Income & Expense and simplified Balance Sheet. Comparative prior-year values depend on imported history and display Unavailable/Not Applicable if the conditions in the requirements apply.
+
+The profile data and reporting dependencies are separated by phase: core tenant profile/address/contact/registration fields are Increment 1A; committee, trustee, designation, and signatory records are Increment 1B. They are not dependencies for transaction posting. Report-footer fields still need a minimum V1 sign-off decision before report acceptance.
+
+Import spreadsheet uploads are persisted as a batch plus per-row results in Accounting before queue dispatch; receipt/bill files remain individual private evidence documents. The same `tenant_id` UUID and actor/user UUIDs cross the service boundary, but no database foreign key crosses the Tenant Management and Accounting databases. Service authorization and provisioning/reconciliation enforce those references.
+
 ## Build sequencing notes
 
 - Keep Increment 1A limited to Product Admin, tenant identity/membership, the agreed core profile, and cross-database provisioning. Keep accounting settings, chart defaults, and the opening journal for Increment 2.
 - Implement API authorization and tenant scoping before adding accounting workflows.
 - Use migrations and seeded reference data for statuses, entity types, access levels, and chart defaults.
 - Avoid adding more microservices than the four agreed business services; add supporting workers only for asynchronous workloads.
-- Avoid making framework/provider choices for authentication, hosting, report rendering, and database topology implicit; record them before production deployment.
+- Keycloak is the selected identity provider. Record production hosting/recovery, report rendering, and database topology decisions before production deployment.

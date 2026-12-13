@@ -17,18 +17,22 @@ Phase 1A scaffolding started; tenant and accounting behaviors are not implemente
 
 ## Local scaffold
 
-The current scaffold contains the API and domain/application/infrastructure project boundaries plus a local PostgreSQL service with separate Control Plane and Accounting databases. The API currently exposes health and scaffold endpoints only; it contains no tenant CRUD, authentication, or accounting behavior.
+The current scaffold contains API and domain/application/infrastructure project boundaries, local PostgreSQL databases, and a local Keycloak realm with API bearer-token validation. It still has no Angular login screens, tenant CRUD, tenant authorization/membership lookup, or accounting behavior.
 
 Prerequisites: .NET 11 SDK and Docker Desktop.
 
 ```powershell
-docker compose up -d postgres
+Copy-Item .env.example .env
+# Edit .env and change all local-only passwords before starting services.
+docker compose up -d postgres keycloak
 $env:DOTNET_CLI_HOME = Join-Path (Get-Location) '.dotnet-cli'
 dotnet build SocietyPlatform.slnx
 dotnet run --project src/Society.Api
 ```
 
-OpenAPI/OIDC provider, Angular client, database migrations, and tenant endpoints are intentionally pending. These should follow reviewed Phase 1A flows and acceptance criteria.
+Local Keycloak is available at http://localhost:8080. The local `society-local` realm, `society-web` SPA client, `society-api` audience, and temporary `product-admin` user are imported on first startup. The API validates bearer tokens and exposes `GET /api/v1/auth/me` as an authenticated integration seam. The Angular login UI, tenant-management endpoints, database migrations, and Product Admin workflows are still pending.
+
+Keycloak runs in development mode and is bound to localhost only. Do not use its local realm export, credentials, or Compose configuration in production. See [Decision 0012](docs/decisions/0012-keycloak-identity-provider.md) for details and production work still required.
 
 ## Important open design items
 

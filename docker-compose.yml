@@ -1,6 +1,22 @@
 name: society-platform-local
 
 services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    container_name: society-platform-keycloak
+    command: ["start-dev", "--import-realm"]
+    restart: unless-stopped
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:?Set KEYCLOAK_ADMIN_USERNAME in .env}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD in .env}
+      KEYCLOAK_DEV_PRODUCT_ADMIN_PASSWORD: ${KEYCLOAK_DEV_PRODUCT_ADMIN_PASSWORD:?Set KEYCLOAK_DEV_PRODUCT_ADMIN_PASSWORD in .env}
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./infra/keycloak/realm-import:/opt/keycloak/data/import:ro
+      - society-keycloak-data:/opt/keycloak/data
+
   postgres:
     image: postgres:17-alpine
     container_name: society-platform-postgres
@@ -22,3 +38,4 @@ services:
 
 volumes:
   society-postgres-data:
+  society-keycloak-data:

@@ -1,87 +1,42 @@
-# Entity relationship diagram
+# Entity relationship diagrams
 
-**Status:** Draft logical ERD for review, not a migration schema.
+**Status:** V1 logical model for review; not a migration schema. This document shows two independent PostgreSQL databases. The diagrams intentionally contain no cross-database foreign keys.
 
-All tenant-owned entities carry tenant_id. Use tenant-aware composite primary/foreign keys as well as PostgreSQL RLS. Identity records are global; a membership grants tenant access. Product-company roles are separate from tenant access.
+## Boundary and cross-database integrity
 
-This is a combined logical ERD across two physical PostgreSQL databases. `USER_IDENTITY`, `TENANT_MEMBERSHIP`, `PLATFORM_ROLE_ASSIGNMENT`, and tenant lifecycle/provisioning records belong to the **Control Plane** database. The tenant's accounting profile, chart, periods, opening journal, ledger, evidence metadata, imports, reports, and accounting configuration belong to the **Accounting** database. The Control Plane owns the canonical tenant UUID; use that value in Accounting rows, but do not model cross-database foreign keys. The identity provider owns credentials; application databases store subject references and authorization data only. See [database responsibility and provisioning guidance](design-review.md).
+Tenant Management owns the canonical `tenant_id` UUID and user identity UUIDs. During provisioning, the same `tenant_id` is seeded as a local tenant-root row in Accounting. Accounting records the UUIDs of tenant/user principals when needed, but these are **opaque UUID references**, not foreign keys to Tenant Management. The same applies to `created_by`, `posted_by`, `uploaded_by`, `requested_by`, and similar actor columns. Tenant Management and Accounting services enforce that the caller is authenticated, has active membership in that tenant, and has the required Read-only/Write/Tenant Admin permission before a command or query is accepted. Provisioning and reconciliation services verify that the canonical tenant UUID exists in both stores. There is no cross-database transaction or PostgreSQL FK.
 
-Integrity rule: Control Plane `TENANT.tenant_id` is the canonical UUID. Provision the identical UUID into Accounting `TENANT.tenant_id`. Foreign keys from memberships to tenants are local to Control Plane; foreign keys from accounting rows to the tenant root and peer accounting rows are local to Accounting and include `tenant_id`. The API authorizes the membership before accounting access. A provisioning state machine and reconciliation process detect/retry a tenant that exists in only one database. Cross-database referential integrity is application-enforced, not database-FK-enforced.
+Within each database, use normal local foreign keys. Accounting tenant-owned relationships should use `(tenant_id, row_id)` composite keys and foreign keys, and PostgreSQL RLS is defense in depth. Accounting's API sets the authorized tenant context transaction-locally. Product Admin has no credentials for the Accounting database. See [database responsibility and provisioning guidance](../decisions/0008-control-plane-and-accounting-databases.md).
 
-## Core ledger, security, reporting
+## 1. Tenant Management database
+
+Owns Product Admin tenant provisioning/lifecycle, identity references, memberships, invitations, and authorization. It stores only a minimal tenant directory projection; authoritative profile/contact/registration/settings live in Accounting.
 
 ~~~mermaid
 erDiagram
     TENANT ||--o{ TENANT_MEMBERSHIP : grants
-    ACCESS_LEVEL_MASTER ||--o{ TENANT_MEMBERSHIP : controls
     USER_IDENTITY ||--o{ TENANT_MEMBERSHIP : joins
-    PLATFORM_ROLE_MASTER ||--o{ PLATFORM_ROLE_ASSIGNMENT : grants
-    USER_IDENTITY ||--o{ PLATFORM_ROLE_ASSIGNMENT : holds
-    ENTITY_TYPE_MASTER ||--o{ TENANT : classifies
-    TENANT ||--o{ TENANT_REGISTRATION : has
-    REGISTRATION_TYPE_MASTER ||--o{ TENANT_REGISTRATION : identifies
-    REGISTRATION_STATUS ||--o{ TENANT_REGISTRATION : governs
-    TENANT_STATUS ||--o{ TENANT : governs
-    IDENTITY_STATUS ||--o{ USER_IDENTITY : governs
+    ACCESS_LEVEL_MASTER ||--o{ TENANT_MEMBERSHIP : controls
     MEMBERSHIP_STATUS ||--o{ TENANT_MEMBERSHIP : governs
-    ACCOUNTING_PERIOD_STATUS ||--o{ ACCOUNTING_PERIOD : governs
-    JOURNAL_ENTRY_STATUS ||--o{ JOURNAL_ENTRY : governs
-    DOCUMENT_SCAN_STATUS ||--o{ EVIDENCE_DOCUMENT : governs
-    REPORT_MAPPING_STATUS ||--o{ REPORT_MAPPING_VERSION : governs
-    TEMPLATE_VERSION_STATUS ||--o{ REPORT_TEMPLATE_VERSION : governs
-    REPORT_RUN_STATUS ||--o{ REPORT_RUN : governs
-    ANNUAL_BUDGET_STATUS ||--o{ ANNUAL_BUDGET : governs
-    TAX_REGISTRATION_STATUS ||--o{ TAX_FILING_METADATA : governs
-    OPENING_BALANCE_SETUP_STATUS ||--o{ OPENING_BALANCE_SETUP : governs
-    TENANT ||--o{ ACCOUNTING_PERIOD : defines
-    TENANT ||--o{ OPENING_BALANCE_SETUP : initializes
-    TENANT ||--o{ ACCOUNT : owns
-    ACCOUNT o|--o{ ACCOUNT : parent_of
-    ACCOUNTING_PERIOD ||--o{ JOURNAL_ENTRY : contains
-    OPENING_BALANCE_SETUP o|--o| JOURNAL_ENTRY : recorded_as
-    USER_IDENTITY o|--o{ JOURNAL_ENTRY : creates
-    USER_IDENTITY o|--o{ JOURNAL_ENTRY : posts
-    JOURNAL_ENTRY ||--|{ JOURNAL_LINE : posts
-    JOURNAL_SOURCE_KIND ||--o{ JOURNAL_ENTRY : classifies_origin
-    ACCOUNT ||--o{ JOURNAL_LINE : receives
-    JOURNAL_ENTRY o|--o{ JOURNAL_ENTRY : reverses
-    JOURNAL_ENTRY ||--o{ JOURNAL_ENTRY_DOCUMENT : supported_by
-    EVIDENCE_DOCUMENT ||--o{ JOURNAL_ENTRY_DOCUMENT : attached_as
-    JOURNAL_LINE ||--o{ JOURNAL_LINE_CLASSIFICATION : classified_by
-    TENANT ||--o{ BANK_ACCOUNT : configures
-    ACCOUNT ||--o| BANK_ACCOUNT : maps_to
-    TENANT ||--o{ REPORT_MAPPING_VERSION : approves
-    REPORT_MAPPING_VERSION ||--o{ ACCOUNT_REPORT_MAPPING : contains
-    ACCOUNT ||--o{ ACCOUNT_REPORT_MAPPING : maps_from
-    REPORT_TEMPLATE ||--o{ REPORT_TEMPLATE_VERSION : versions
-    TENANT o|--o{ REPORT_TEMPLATE : overrides
-    TENANT ||--o{ REPORT_RUN : generates
-    ACCOUNTING_PERIOD o|--o{ REPORT_RUN : covers
-    REPORT_TEMPLATE_VERSION ||--o{ REPORT_RUN : renders
-    REPORT_MAPPING_VERSION o|--o{ REPORT_RUN : maps
-    REPORT_RUN ||--o{ REPORT_RUN_SIGNATORY : records
-    TRUSTEE_APPOINTMENT o|--o{ REPORT_RUN_SIGNATORY : selected_for
-    USER_IDENTITY o|--o{ REPORT_RUN : requested_by
-    TENANT ||--o{ AUDIT_EVENT : records
-    USER_IDENTITY o|--o{ AUDIT_EVENT : performed
-    TENANT ||--o{ OUTBOX_MESSAGE : dispatches
-    TENANT ||--o{ ANNUAL_BUDGET : prepares
-    ACCOUNTING_PERIOD ||--o{ ANNUAL_BUDGET : budgets
-    ANNUAL_BUDGET ||--|{ BUDGET_LINE : contains
-    ACCOUNT o|--o{ BUDGET_LINE : classifies
-    TENANT ||--o{ HISTORICAL_IMPORT_BATCH : imports
-    ACCOUNTING_PERIOD ||--o{ HISTORICAL_IMPORT_BATCH : covers
-    HISTORICAL_IMPORT_BATCH ||--o{ JOURNAL_ENTRY : imports
-    TENANT ||--o{ TAX_FILING_METADATA : maintains
+    TENANT_STATUS ||--o{ TENANT : governs
+    ENTITY_TYPE_MASTER ||--o{ TENANT : classifies
+    IDENTITY_STATUS ||--o{ USER_IDENTITY : governs
+    USER_IDENTITY ||--o{ PLATFORM_ROLE_ASSIGNMENT : holds
+    PLATFORM_ROLE_MASTER ||--o{ PLATFORM_ROLE_ASSIGNMENT : grants
+    TENANT ||--o{ TENANT_INVITATION : invites
+    ACCESS_LEVEL_MASTER ||--o{ TENANT_INVITATION : assigns
+    INVITATION_STATUS ||--o{ TENANT_INVITATION : governs
+    USER_IDENTITY o|--o{ TENANT_INVITATION : accepts
+    TENANT ||--o{ TENANT_PROVISIONING_OPERATION : provisions
+    PROVISIONING_STATUS ||--o{ TENANT_PROVISIONING_OPERATION : governs
 
     TENANT {
         uuid tenant_id PK
-        string legal_name
+        string directory_name
         uuid entity_type_id FK
-        string jurisdiction_code
         uuid status_id FK
-        smallint amount_decimal_places
-        boolean commenced_in_current_fy
+        timestamptz created_at
+        timestamptz disabled_at
     }
     ENTITY_TYPE_MASTER {
         uuid entity_type_id PK
@@ -89,37 +44,23 @@ erDiagram
         string display_name
         boolean is_active
     }
-    TENANT_REGISTRATION {
-        uuid tenant_id PK,FK
-        uuid registration_id PK
-        uuid registration_type_id FK
-        string registration_number
-        string registering_authority
-        string jurisdiction_code
-        date registered_on
-        uuid status_id FK
-    }
-    REGISTRATION_TYPE_MASTER {
-        uuid registration_type_id PK
-        string code UK
-        string display_name
-        boolean is_active
-    }
-    REGISTRATION_STATUS {
-        uuid status_id PK
-        string code UK
-        string display_name
-    }
     TENANT_STATUS {
         uuid status_id PK
         string code UK
         string display_name
-        boolean is_active
+        boolean grants_access
+    }
+    IDENTITY_STATUS {
+        uuid status_id PK
+        string code UK
+        string display_name
+        boolean is_login_allowed
     }
     USER_IDENTITY {
         uuid user_id PK
         string identity_provider_subject UK
         uuid status_id FK
+        timestamptz created_at
     }
     IDENTITY_STATUS {
         uuid status_id PK
@@ -156,12 +97,165 @@ erDiagram
         string display_name
         boolean is_active
     }
+    TENANT_INVITATION {
+        uuid tenant_id PK,FK
+        uuid invitation_id PK
+        string email
+        uuid access_level_id FK
+        boolean is_tenant_admin
+        uuid accepted_by_user_id
+        uuid status_id FK
+        timestamptz expires_at
+    }
+    INVITATION_STATUS {
+        uuid status_id PK
+        string code UK
+        string display_name
+    }
+    TENANT_PROVISIONING_OPERATION {
+        uuid operation_id PK
+        uuid tenant_id FK
+        uuid status_id FK
+        string correlation_id
+        timestamptz created_at
+        timestamptz completed_at
+    }
+    PROVISIONING_STATUS {
+        uuid status_id PK
+        string code UK
+        string display_name
+    }
+~~~
+
+`TENANT_PROVISIONING_OPERATION.tenant_id` is local to this database. The provisioning workflow calls Accounting with the same UUID and records completion/failure; it does not rely on a distributed transaction. `USER_IDENTITY` stores the identity-provider subject and authorization metadata, not a password. The identity provider is the authentication authority. Membership `access_level_id` is Read-only or Write; `is_tenant_admin` grants the additional profile/user/signatory/period administration capability.
+
+## 2. Accounting database
+
+Owns authoritative tenant profile, contacts/addresses, registrations and accounting settings, chart and transaction configuration, opening journal, transactions/ledger, private document metadata, import batches/rows, and the two V1 reports. All diagram FKs below are local to Accounting unless explicitly identified as an opaque cross-database UUID.
+
+~~~mermaid
+erDiagram
+    ACCOUNTING_TENANT ||--|| TENANT_PROFILE : has
+    ACCOUNTING_TENANT ||--|| TENANT_ACCOUNTING_SETTINGS : configures
+    ACCOUNTING_TENANT_STATUS ||--o{ ACCOUNTING_TENANT : governs
+    ACCOUNTING_ENTITY_TYPE_MASTER ||--o{ TENANT_PROFILE : classifies
+    ACCOUNTING_TENANT ||--o{ TENANT_ADDRESS : has
+    ACCOUNTING_TENANT ||--o{ TENANT_CONTACT : has
+    ACCOUNTING_TENANT ||--o{ TENANT_REGISTRATION : records
+    REGISTRATION_TYPE_MASTER ||--o{ TENANT_REGISTRATION : identifies
+    EVIDENCE_DOCUMENT o|--o{ TENANT_REGISTRATION : evidenced_by
+    ACCOUNTING_TENANT ||--o{ ACCOUNTING_PERIOD : defines
+    ACCOUNTING_PERIOD_STATUS ||--o{ ACCOUNTING_PERIOD : governs
+    ACCOUNTING_TENANT ||--o{ ACCOUNT : owns
+    ACCOUNT o|--o{ ACCOUNT : parent_of
+    ACCOUNTING_TENANT ||--o{ TENANT_TRANSACTION_ACCOUNT_DEFAULT : configures
+    TRANSACTION_TYPE_MASTER ||--o{ TENANT_TRANSACTION_ACCOUNT_DEFAULT : defaults_for
+    ACCOUNT ||--o{ TENANT_TRANSACTION_ACCOUNT_DEFAULT : default_account
+    TRANSACTION_TYPE_MASTER ||--o{ JOURNAL_ENTRY : classifies
+    JOURNAL_SOURCE_KIND ||--o{ JOURNAL_ENTRY : identifies_origin
+    JOURNAL_ENTRY_STATUS ||--o{ JOURNAL_ENTRY : governs
+    ACCOUNTING_PERIOD ||--o{ JOURNAL_ENTRY : contains
+    OPENING_BALANCE_SETUP o|--o| JOURNAL_ENTRY : recorded_as
+    JOURNAL_ENTRY ||--|{ JOURNAL_LINE : posts
+    ACCOUNT ||--o{ JOURNAL_LINE : receives
+    JOURNAL_ENTRY o|--o{ JOURNAL_ENTRY : reverses
+    JOURNAL_ENTRY ||--o{ JOURNAL_ENTRY_DOCUMENT : supported_by
+    EVIDENCE_DOCUMENT ||--o{ JOURNAL_ENTRY_DOCUMENT : attached_as
+    DOCUMENT_SCAN_STATUS ||--o{ EVIDENCE_DOCUMENT : governs
+    ACCOUNTING_TENANT ||--o{ UPLOAD_BATCH : receives
+    UPLOAD_BATCH ||--o{ UPLOAD_OUTBOX_MESSAGE : schedules
+    OUTBOX_MESSAGE_STATUS ||--o{ UPLOAD_OUTBOX_MESSAGE : governs
+    UPLOAD_BATCH ||--o{ IMPORT_BATCH_ROW : contains
+    UPLOAD_BATCH ||--o{ JOURNAL_ENTRY : imports
+    IMPORT_BATCH_ROW o|--o| JOURNAL_ENTRY : creates
+    UPLOAD_BATCH_STATUS ||--o{ UPLOAD_BATCH : governs
+    IMPORT_ROW_STATUS ||--o{ IMPORT_BATCH_ROW : governs
+    JOURNAL_ENTRY ||--o{ ENTRY_ASSISTANCE_DRAFT : proposed_from
+    EVIDENCE_DOCUMENT o|--o{ ENTRY_ASSISTANCE_DRAFT : informs
+    ACCOUNTING_TENANT ||--o{ ACCOUNT_REPORT_MAPPING : maps
+    ACCOUNT ||--o{ ACCOUNT_REPORT_MAPPING : classified_by
+    ACCOUNTING_PERIOD o|--o{ REPORT_RUN : covers
+    ACCOUNTING_TENANT ||--o{ REPORT_RUN : generates
+    REPORT_RUN_STATUS ||--o{ REPORT_RUN : governs
+
+    ACCOUNTING_TENANT {
+        uuid tenant_id PK "Canonical UUID from Tenant Management; service-verified"
+        uuid lifecycle_status_id FK
+        timestamptz provisioned_at
+    }
+    ACCOUNTING_TENANT_STATUS {
+        uuid status_id PK
+        string code UK
+        string display_name
+    }
+    ACCOUNTING_ENTITY_TYPE_MASTER {
+        uuid entity_type_id PK
+        string code UK
+        string display_name
+        boolean is_active
+    }
+    TENANT_PROFILE {
+        uuid tenant_id PK,FK
+        string legal_name
+        uuid entity_type_id FK
+        string jurisdiction_code
+    }
+    TENANT_ADDRESS {
+        uuid tenant_id PK,FK
+        uuid address_id PK
+        string address_kind
+        string address_lines
+        string city
+        string district
+        string state_code
+        string postal_code
+        date effective_from
+        date effective_to
+    }
+    TENANT_CONTACT {
+        uuid tenant_id PK,FK
+        uuid contact_id PK
+        string contact_kind
+        string name
+        string email
+        string phone
+        date effective_from
+        date effective_to
+    }
+    TENANT_REGISTRATION {
+        uuid tenant_id PK,FK
+        uuid registration_id PK
+        uuid registration_type_id FK
+        string registration_number
+        string registering_authority
+        date registered_on
+        uuid evidence_document_id FK
+    }
+    REGISTRATION_TYPE_MASTER {
+        uuid registration_type_id PK
+        string code UK
+        string display_name
+        boolean is_active
+    }
+    TENANT_ACCOUNTING_SETTINGS {
+        uuid tenant_id PK,FK
+        date financial_year_start
+        date financial_year_end
+        boolean financial_year_locked
+        smallint amount_decimal_places
+        string currency_code
+        string accounting_basis_code
+        boolean commenced_in_current_fy
+        date commenced_financial_year_start
+    }
     ACCOUNTING_PERIOD {
         uuid tenant_id PK,FK
         uuid period_id PK
         date start_date
         date end_date
         uuid status_id FK
+        uuid closed_by_user_id "Opaque Tenant Management user UUID"
+        timestamptz closed_at
     }
     ACCOUNTING_PERIOD_STATUS {
         uuid status_id PK
@@ -173,51 +267,37 @@ erDiagram
         uuid account_id PK
         uuid parent_account_id FK
         string code
-        string account_type
-        string normal_balance
+        string name
+        string account_type_code
+        string normal_balance_code
         boolean is_postable
+    }
+    TRANSACTION_TYPE_MASTER {
+        uuid transaction_type_id PK
+        string code UK "INCOME, EXPENSE, TRANSFER"
+        string display_name
+        boolean requires_external_account
+        boolean is_active
+    }
+    TENANT_TRANSACTION_ACCOUNT_DEFAULT {
+        uuid tenant_id PK,FK
+        uuid transaction_type_id PK,FK
+        smallint line_role PK
+        uuid account_id FK
     }
     JOURNAL_ENTRY {
         uuid tenant_id PK,FK
         uuid entry_id PK
         uuid period_id FK
-        uuid reversal_of_entry_id FK
-        uuid created_by FK
-        uuid posted_by FK
-        uuid opening_balance_setup_id FK
-        uuid import_batch_id FK
-        bigint entry_number
-        string entry_kind
+        uuid transaction_type_id FK
         uuid source_kind_id FK
+        uuid status_id FK
+        uuid created_by_user_id "Opaque Tenant Management user UUID"
+        uuid posted_by_user_id "Opaque Tenant Management user UUID"
+        uuid import_batch_id FK
+        uuid reversal_of_entry_id FK
         date transaction_date
         string description
-        uuid status_id FK
-        bigint posting_sequence
-    }
-    JOURNAL_SOURCE_KIND {
-        uuid source_kind_id PK
-        string code UK
-        string display_name
-        boolean is_active
-    }
-    OPENING_BALANCE_SETUP {
-        uuid tenant_id PK,FK
-        uuid setup_id PK
-        int version_no
-        date as_of_date
-        uuid status_id FK
-        uuid completed_by FK
-        timestamptz completed_at
-    }
-    OPENING_BALANCE_SETUP_STATUS {
-        uuid status_id PK
-        string code UK
-        string display_name
-    }
-    JOURNAL_ENTRY_STATUS {
-        uuid status_id PK
-        string code UK
-        string display_name
     }
     JOURNAL_LINE {
         uuid tenant_id PK,FK
@@ -226,28 +306,35 @@ erDiagram
         uuid account_id FK
         numeric debit_amount
         numeric credit_amount
-        string object_head_code
     }
-    JOURNAL_LINE_CLASSIFICATION {
+    JOURNAL_SOURCE_KIND {
+        uuid source_kind_id PK
+        string code UK
+        string display_name
+    }
+    JOURNAL_ENTRY_STATUS {
+        uuid status_id PK
+        string code UK
+        string display_name
+    }
+    OPENING_BALANCE_SETUP {
         uuid tenant_id PK,FK
-        uuid entry_id PK,FK
-        smallint line_number PK,FK
-        string dimension_code PK
-        string dimension_value
+        uuid setup_id PK
+        uuid journal_entry_id FK
+        uuid completed_by_user_id "Opaque Tenant Management user UUID"
+        timestamptz completed_at
     }
     EVIDENCE_DOCUMENT {
         uuid tenant_id PK,FK
         uuid document_id PK
+        uuid uploaded_by_user_id "Opaque Tenant Management user UUID"
         string opaque_object_key
-        string checksum
+        string original_filename
         string media_type
-        uuid uploaded_by
+        bigint byte_size
+        string checksum
         uuid scan_status_id FK
-    }
-    DOCUMENT_SCAN_STATUS {
-        uuid scan_status_id PK
-        string code UK
-        string display_name
+        date retain_until
     }
     JOURNAL_ENTRY_DOCUMENT {
         uuid tenant_id PK,FK
@@ -255,295 +342,123 @@ erDiagram
         uuid document_id PK,FK
         string evidence_role
     }
-    BANK_ACCOUNT {
-        uuid tenant_id PK,FK
-        uuid bank_account_id PK
-        uuid ledger_account_id FK
-        string masked_identifier
-    }
-    REPORT_MAPPING_VERSION {
-        uuid tenant_id PK,FK
-        uuid mapping_version_id PK
-        string jurisdiction
-        string entity_class
-        string effective_period
-        uuid status_id FK
-    }
-    REPORT_MAPPING_STATUS {
+    DOCUMENT_SCAN_STATUS {
         uuid status_id PK
         string code UK
         string display_name
+    }
+    UPLOAD_BATCH {
+        uuid tenant_id PK,FK
+        uuid upload_batch_id PK
+        uuid period_id FK
+        uuid uploaded_by_user_id "Opaque Tenant Management user UUID"
+        uuid confirmed_by_user_id "Opaque Tenant Management user UUID"
+        string upload_kind
+        string source_filename
+        string source_template_version
+        string source_object_key
+        uuid status_id FK
+        int total_rows
+        int accepted_rows
+        int rejected_rows
+        numeric source_debit_total
+        numeric source_credit_total
+        date retain_until
+        timestamptz submitted_at
+        timestamptz completed_at
+    }
+    UPLOAD_BATCH_STATUS {
+        uuid status_id PK
+        string code UK
+        string display_name
+    }
+    UPLOAD_OUTBOX_MESSAGE {
+        uuid tenant_id PK,FK
+        uuid message_id PK
+        uuid upload_batch_id FK
+        uuid status_id FK
+        timestamptz created_at
+        timestamptz dispatched_at
+    }
+    OUTBOX_MESSAGE_STATUS {
+        uuid status_id PK
+        string code UK
+        string display_name
+    }
+    IMPORT_BATCH_ROW {
+        uuid tenant_id PK,FK
+        uuid upload_batch_id PK,FK
+        int source_row_number PK
+        string source_record_reference
+        jsonb normalized_payload
+        uuid status_id FK
+        string validation_error_code
+        string validation_error_detail
+        uuid journal_entry_id
+    }
+    IMPORT_ROW_STATUS {
+        uuid status_id PK
+        string code UK
+        string display_name
+    }
+    ENTRY_ASSISTANCE_DRAFT {
+        uuid tenant_id PK,FK
+        uuid assistance_id PK
+        uuid entry_id FK
+        uuid document_id FK
+        string model_name_version
+        jsonb proposed_fields
+        jsonb uncertainty_flags
+        uuid reviewed_by_user_id "Opaque Tenant Management user UUID"
     }
     ACCOUNT_REPORT_MAPPING {
         uuid tenant_id PK,FK
-        uuid mapping_version_id PK,FK
         uuid account_id PK,FK
-        string report_code PK
+        string report_code PK "INCOME_EXPENSE or BALANCE_SHEET"
         string report_row_code
-    }
-    REPORT_TEMPLATE {
-        uuid template_id PK
-        uuid tenant_id FK
-        string jurisdiction
-        string report_code
-    }
-    REPORT_TEMPLATE_VERSION {
-        uuid template_id PK,FK
-        int version_no PK
-        uuid status_id FK
-        date effective_from
-        date effective_to
-    }
-    TEMPLATE_VERSION_STATUS {
-        uuid status_id PK
-        string code UK
-        string display_name
+        int mapping_version
     }
     REPORT_RUN {
         uuid tenant_id PK,FK
         uuid report_run_id PK
         uuid period_id FK
-        uuid template_id FK
-        int template_version_no FK
-        uuid mapping_version_id FK
+        string report_code
         bigint ledger_cutoff_sequence
+        uuid requested_by_user_id "Opaque Tenant Management user UUID"
         uuid status_id FK
-        uuid requested_by FK
     }
     REPORT_RUN_STATUS {
         uuid status_id PK
         string code UK
         string display_name
     }
-    REPORT_RUN_SIGNATORY {
-        uuid tenant_id PK,FK
-        uuid report_run_id PK,FK
-        smallint ordinal PK
-        string signer_role
-        string name_snapshot
-        string credential_snapshot
-        uuid trustee_appointment_id FK
-    }
-    TRUSTEE_APPOINTMENT {
-        uuid tenant_id PK,FK
-        uuid appointment_id PK
-        uuid trustee_id FK
-        date starts_on
-        date ends_on
-    }
-    AUDIT_EVENT {
-        uuid tenant_id PK,FK
-        uuid event_id PK
-        uuid actor_user_id FK
-        string action
-        string object_type
-        uuid object_id
-        timestamptz occurred_at
-        string correlation_id
-    }
-    OUTBOX_MESSAGE {
-        uuid tenant_id PK,FK
-        uuid message_id PK
-        string message_type
-        string payload_reference
-        timestamptz created_at
-        timestamptz dispatched_at
-    }
-    ANNUAL_BUDGET {
-        uuid tenant_id PK,FK
-        uuid budget_id PK
-        uuid period_id FK
-        int version_no
-        uuid status_id FK
-        string rule_version
-    }
-    ANNUAL_BUDGET_STATUS {
-        uuid status_id PK
-        string code UK
-        string display_name
-    }
-    HISTORICAL_IMPORT_BATCH {
-        uuid tenant_id PK,FK
-        uuid import_batch_id PK
-        uuid period_id FK
-        uuid source_document_id FK
-        uuid uploaded_by FK
-        uuid confirmed_by FK
-        string import_kind
-        string source_template_version
-        numeric source_debit_total
-        numeric source_credit_total
-        uuid status_id FK
-    }
-    BUDGET_LINE {
-        uuid tenant_id PK,FK
-        uuid budget_id PK,FK
-        int line_no PK
-        string side
-        uuid account_id FK
-        numeric amount
-    }
-    TAX_FILING_METADATA {
-        uuid tenant_id PK,FK
-        uuid tax_metadata_id PK
-        uuid period_id FK
-        string itr_acknowledgment_no
-        date filing_date
-        uuid registration_status_id FK
-    }
-    TAX_REGISTRATION_STATUS {
-        uuid status_id PK
-        string code UK
-        string display_name
-    }
 ~~~
 
-## Governance and statutory registers
+### Accounting-model rules
 
-~~~mermaid
-erDiagram
-    TENANT ||--o{ COMMITTEE_PERSON : records
-    COMMITTEE_PERSON ||--o{ COMMITTEE_APPOINTMENT : serves_as
-    DESIGNATION_MASTER ||--o{ COMMITTEE_APPOINTMENT : classifies
-    DESIGNATION_MASTER ||--o{ DESIGNATION_RULE_VERSION : governed_by
-    TENANT ||--o{ TRUSTEE : records
-    TRUSTEE ||--o{ TRUSTEE_APPOINTMENT : serves_as
-    TENANT ||--o{ FIXED_DEPOSIT : tracks
-    ACCOUNT o|--o{ FIXED_DEPOSIT : represented_by
-    TENANT ||--o{ INVESTMENT_RECORD : tracks
-    ACCOUNT o|--o{ INVESTMENT_RECORD : represented_by
-    TENANT ||--o{ PROPERTY_RECORD : owns
-    PROPERTY_RECORD ||--o{ PROPERTY_EVENT : changes
-    TENANT ||--o{ ASSISTANCE_DRAFT : proposes
-    JOURNAL_ENTRY o|--o{ ASSISTANCE_DRAFT : may_create
-    EVIDENCE_DOCUMENT o|--o{ ASSISTANCE_DRAFT : informs
-    ASSISTANCE_DISPOSITION_STATUS ||--o{ ASSISTANCE_DRAFT : governs
+- `TRANSACTION_TYPE_MASTER` is product-controlled data seeded with `INCOME`, `EXPENSE`, and `TRANSFER`. It is referenced by every captured `JOURNAL_ENTRY` and by `TENANT_TRANSACTION_ACCOUNT_DEFAULT`. Tenant defaults map transaction type and line role (for example, receiving/paying account) to an account. Users may override defaults while entering a transaction; the Accounting service validates the selected accounts and writes balanced lines.
+- The journal entry is the transaction header: it stores transaction date, controlled type, description, origin and workflow state. The journal lines store all debits/credits, including splits. Reports classify posted lines by account/report mapping and use transaction type to support transaction lists and workflow filters. Do not derive accounting totals from a user-entered header amount.
+- Opening balances are one balanced opening journal at the configured FY start. Amounts may be omitted for unused accounts; a transaction cannot post until opening setup is complete. FY defaults to 1 April–31 March and is configured/locked during setup; an ordinary change is disallowed after a transaction is booked. Cash basis is V1; amount precision is 2 by default or 4 decimals.
+- `TENANT_ADDRESS` and `TENANT_CONTACT` are effective-dated, tenant-owned collections, allowing registered, correspondence, and other contact/address kinds without nullable columns multiplying on the profile. Registration types are seeded with Maharashtra Society, Maharashtra Public Trust, and Maharashtra Private Trust. Registration evidence links to private `EVIDENCE_DOCUMENT` metadata.
+- `UPLOAD_BATCH` represents one spreadsheet upload and processing job, not an individual accounting transaction. It owns queue lifecycle, aggregate row counts/control totals, original private source file, and uploader/confirmation actor UUIDs. `IMPORT_BATCH_ROW` preserves each source row, validation outcome/error, and the created journal entry if accepted. Invalid rows can be displayed/exported and corrected/reuploaded. Valid rows may be accepted independently. Queue retries must be idempotent within a batch/row; duplicate detection across separately uploaded batches is out of V1 scope.
+- Evidence uploaded to support an individual receipt/bill is a document, not an import batch. It is private to its tenant and readable only by the uploader and Tenant Admin. V1 accepts PDF, Word, Excel, PNG, and JPG up to 2 MB, retained until one year after the FY. AI processing creates only a tenant-scoped draft and cannot create accounts or post entries.
+- Every `*_by_user_id` and any other principal UUID shown as opaque is cross-database. Accounting verifies it via an authenticated service request/authorization context; never add an FK to Tenant Management. Do not trust the actor or tenant UUID supplied solely by a client or queue payload.
 
-    COMMITTEE_PERSON {
-        uuid tenant_id PK,FK
-        uuid person_id PK
-        string name
-        string contact_reference
-    }
-    COMMITTEE_APPOINTMENT {
-        uuid tenant_id PK,FK
-        uuid appointment_id PK
-        uuid person_id FK
-        string designation_code FK
-        date starts_on
-        date ends_on
-    }
-    DESIGNATION_MASTER {
-        string designation_code PK
-        string display_name
-        string appointment_scope
-        boolean is_active
-    }
-    DESIGNATION_RULE_VERSION {
-        string designation_code PK,FK
-        string jurisdiction PK
-        string entity_class PK
-        int version_no PK
-        date effective_from
-        date effective_to
-        int max_concurrent_holders
-        int max_posts_per_person
-        string reviewer_reference
-    }
-    TRUSTEE {
-        uuid tenant_id PK,FK
-        uuid trustee_id PK
-        string name
-        string restricted_tax_identifier
-    }
-    TRUSTEE_APPOINTMENT {
-        uuid tenant_id PK,FK
-        uuid appointment_id PK
-        uuid trustee_id FK
-        date starts_on
-        date ends_on
-    }
-    FIXED_DEPOSIT {
-        uuid tenant_id PK,FK
-        uuid fixed_deposit_id PK
-        uuid account_id FK
-        string institution
-        date opened_on
-        date maturity_on
-        boolean is_sec35_approved
-    }
-    INVESTMENT_RECORD {
-        uuid tenant_id PK,FK
-        uuid investment_id PK
-        uuid account_id FK
-        string instrument_type
-        boolean is_sec35_approved
-    }
-    PROPERTY_RECORD {
-        uuid tenant_id PK,FK
-        uuid property_id PK
-        string description
-        string property_reference
-    }
-    PROPERTY_EVENT {
-        uuid tenant_id PK,FK
-        uuid property_event_id PK
-        uuid property_id FK
-        string event_type
-        string sec36_order_no
-        date occurred_on
-    }
-    ASSISTANCE_DRAFT {
-        uuid tenant_id PK,FK
-        uuid assistance_id PK
-        uuid entry_id FK
-        uuid document_id FK
-        string model_version
-        uuid disposition_status_id FK
-    }
-    ASSISTANCE_DISPOSITION_STATUS {
-        uuid status_id PK
-        string code UK
-        string display_name
-    }
-~~~
+## V1 scope versus later model
 
-## How to read and use this diagram
+The two diagrams above contain V1 data only. V1 includes tenant provisioning/access, tenant profile/setup, controlled chart and transaction defaults, opening journal, manual and AI-assisted income/expense/transfer capture, private evidence, queued imports and row results, posted ledger, and basic Income & Expense and Balance Sheet reporting.
 
-### Entity groups
+Keep the following in a separate future-model appendix or add them only when their phase is approved: statutory Schedules VII-A, VIII, IX and IX-A through IX-D; statutory thresholds and Rule 19 diagnostics; annual budgets; Section 22 change reports; detailed trustee/committee appointment and designation rules; investment/Section 35 and property/Section 36 registers; tax-filing metadata; receipt issuance/numbering; statutory signatory snapshots; formal durable business audit events; accrual/hybrid accounting, depreciation and bank reconciliation. These must not be mistaken for V1 migrations. Operational diagnostic logs/traces are required for troubleshooting, with tenant context, correlation IDs, redaction and restricted access; they are distinct from a durable accounting audit-event subsystem.
 
-- **Tenant and identity:** A tenant is one trust/society customer. A user identity is a login account. Tenant membership joins them, so one login can belong to multiple tenants. The membership carries that tenant's Read-only or Write access plus a Tenant Admin profile-management permission. Product-company platform roles are held separately and do not imply tenant access. Tenant Admins can view all tenant documents; other users can view only documents they uploaded.
-- **Entity type and legal registrations:** Entity type is a controlled product category chosen from ENTITY_TYPE_MASTER (Trust or Society for V1). TENANT_REGISTRATION stores tenant-supplied registration information; one tenant can have multiple. V1 does not verify legal eligibility or treat profile data as proof of statutory reporting eligibility.
-- **Status master data:** Lifecycle status columns are UUID foreign keys to domain-specific status tables. Each table holds stable codes and display labels (plus domain-specific flags), not arbitrary user-entered text. For example, the tenant status catalog can define which tenant states allow service, while the membership catalog defines whether the membership grants access. A foreign key prevents unknown status IDs; the application and, where warranted, database routines must also enforce allowed state transitions.
-- **Accounting core:** An accounting period contains journal entries. Each entry has one or more journal lines; every line references an account from that tenant's chart. Posted lines are the source for accounting reports. A reversal points back to the entry it corrects.
-- **Direct UI capture:** A Write user enters date, transaction type, amount, and free-text description, then allocates the amount to one or more tenant accounts. The system builds balanced journal lines and rejects a transaction if debits do not equal credits. There is no separate Maker/Checker stage; `created_by` and `posted_by` preserve the acting user.
-- **Evidence and AI:** Evidence documents are tenant-owned metadata for private object-storage files. Link them to entries through the join table. An assistance draft stores an AI/manual proposal and may reference a document or draft entry; it is not itself a posted accounting record.
-- **Report generation:** Versioned account mappings connect the chart to statutory rows. Versioned templates control presentation. A report run records which period, mapping, template, and ledger cutoff were used, plus the signatories printed on that run.
-- **Historical comparison imports:** A confirmed import batch stores prior-year transaction rows, source provenance, and control totals. Imported transactions become journal entries linked to the batch and support previous-year comparisons. Opening balances are posted separately through the onboarding flow.
-- **Governance and statutory registers:** Committee members and trustees are separate people/appointment records. Committee appointments reference a controlled designation master and rule version. Budgets, investments, fixed deposits, and property events provide extra inputs to financial and exception reports.
+## How to read the diagrams
 
-### Relationship notation
+`PK` is a primary key, `FK` is a same-database foreign key, and `UK` is unique. Cross-database references are labeled “Opaque ... UUID” and intentionally have no `FK` marker. Every Accounting entity belongs to the local `ACCOUNTING_TENANT` root. The local root's UUID must exactly equal Tenant Management's canonical tenant UUID, verified by the provisioning/reconciliation workflow.
 
-The connector at each end describes how many rows can participate: `||` means exactly one, `o|` means zero or one, `o{` means zero or many, and `|{` means one or many. Read a relationship from either end. For example, one journal entry has one or more journal lines; every journal line belongs to exactly one journal entry.
+### V1 transaction flow
 
-In entity boxes, PK marks a primary key, FK a foreign key, and UK a unique value. For tenant-owned rows, keys commonly include both tenant_id and the row ID. The Mermaid diagram abbreviates some composite keys and does not show every FK column; refer to the detailed table proposal before implementing constraints.
-
-### Example transaction path
-
-1. A Write user can either enter transaction details directly in the UI or upload supporting evidence for assistance. In either path, the API checks membership; an uploaded receipt is stored as a private tenant document.
-2. For assisted entry, AI extracts transaction facts and proposes a category. The API resolves that category against only this tenant's chart and leaves it unresolved if no account matches.
-3. The Write user reviews and confirms the entry; the posting service writes balanced journal lines for the same tenant, checks the period, precision, and accounts, and records an audit event. Its source_kind_id references the controlled source-kind master, distinguishing manual from chat-assisted, document-assisted, or imported entries.
-4. A report run aggregates posted lines using the selected report mapping and template versions. Later transactions or reversals don't silently change the saved report run's cutoff.
-
-## Design notes
-
-- Tenant membership carries Read-only or Write access. Product-company platform roles are independent and grant no implicit access to tenant accounting data.
-- Use line-level object-purpose classification for the five Schedule IX heads where applicable; account mapping alone may not identify the purpose of an expense.
-- Published template versions are immutable. Keep report layout, account mapping, and statutory calculation/rule versions separate.
-- Store an immutable posting sequence or equivalent cutoff on each report run so later backdated entries/reversals do not alter the source population of a prior run.
-- Report signatories retain a name/credential snapshot as printed, optionally linked to an effective trustee appointment. Committee roles and trustees are distinct.
-- Designations are shared reference/master data, while applicable rule versions are selected by jurisdiction, entity class, and effective date. Appointment rows store the designation key, not a label. Rules that span multiple designations (for example, a person may hold only one active post overall) need an explicit committee-level rule and validation, not an enum value.
-- Status fields across the diagram are UUID foreign keys to status masters. The short code and display label live in the corresponding master table. This prevents typos and inconsistent spellings; a database enum/check constraint could be considered for immutable technical states, but this draft consistently models states as reference data.
-- Private object storage is not protected by PostgreSQL RLS. The API authorizes every file access and issues short-lived download links.
-- The ERD omits detailed bank reconciliation, filing, Section 22 change-report, and general-purpose document-link workflows until the pilot accountant confirms requirements.
-
+1. Tenant Management authenticates the user and checks active tenant membership and permission. It passes the authorized tenant and user UUID context to Accounting through a service contract.
+2. A user selects a transaction type from the controlled master. The UI loads tenant-configured default accounts; the user may override accounts and split allocations.
+3. Accounting saves a draft journal header and its lines. For posting, it validates period, completed opening setup, same-tenant postable accounts, configured precision, and equal total debits/credits in one database transaction.
+4. For AI capture, private evidence is associated with the tenant. Model output is an untrusted draft suggestion resolved only against this tenant's active chart. A Write user must review and post it; no cross-tenant context or accounts can be used.
+5. For imports, a queued worker processes the persisted `UPLOAD_BATCH`, records row-level accepted/rejected results, and calls Accounting's posting contract for accepted rows. SignalR/WebSocket may notify the UI, while durable state remains in Accounting.
+6. Income & Expense and Balance Sheet reports aggregate posted lines using versioned account mappings and show previous-year values only when prior-year data exists (otherwise Unavailable, or Not Applicable for an entity commenced in that FY).

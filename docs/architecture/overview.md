@@ -12,7 +12,7 @@ Multi-tenant SaaS web application. Each trust/society customer is a tenant. The 
 ## Logical components
 
 1. **Angular application/workspaces** — Product Admin and tenant experiences built with Angular Material. An application-owned Sass theme defines brand colors, typography, density, and shared component styles; avoid paid theme dependencies. See [Decision 0011](../decisions/0011-angular-theming-and-component-library.md).
-2. **Identity provider** — OAuth 2.0 / OpenID Connect integration; product-company platform roles and trust-tenant membership/access levels are separate concerns.
+2. **Identity provider** — Keycloak provides OAuth 2.0 / OpenID Connect sign-in. Product-company platform roles and trust-tenant membership/access levels remain application authorization data, checked by downstream services.
 3. **ASP.NET Core API Gateway** — the public API entry point for routing, request limits, correlation IDs, and shared edge policies. Product Admin and Tenant clients call the gateway only.
 4. **.NET microservices** — separate Tenant Management, Accounting, Import, and Reporting services behind the gateway. The Accounting service owns ledger rules and the accounting database; Import and Reporting call its service contracts rather than querying its database directly.
 5. **PostgreSQL** — two databases: Tenant Management for tenant directory, memberships, and roles; Accounting for tenant profiles, chart, journals, evidence metadata, import batches, report runs, and reports. The two owning services alone connect to their respective databases. See [Decision 0008](../decisions/0008-control-plane-and-accounting-databases.md).
@@ -53,7 +53,7 @@ Target modern .NET / ASP.NET Core 11, the latest release as of 27 November 2026.
 ## Open decisions
 
 - Exact Azure India region, data residency expectations, and production object-storage service.
-- Concrete OAuth 2.0/OIDC provider and account-recovery workflow. Product Admin MFA is not required; initial Product Admin access uses a unique temporary provider-managed password that must be changed at first login.
+- Keycloak production hosting topology, account-recovery workflow, backup/HA, and operations. Product Admin MFA is not required; initial Product Admin access uses a unique temporary provider-managed password that must be changed at first login.
 - Whether to move the two databases to separate PostgreSQL servers for stronger isolation/recovery. V1 starts with one Azure PostgreSQL server; exact region and service choices remain open.
 - Select the small Ollama model and OCR implementation; benchmark representative receipts and paid-bill evidence, including Marathi/English if those are expected in the pilot.
 - PDF/XLSX library and report-template versioning strategy.

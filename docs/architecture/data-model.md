@@ -4,7 +4,7 @@
 
 ## Candidate core entities
 
-- **Tenant/Society** — identity, addresses, controlled entity-type reference, configured financial year, lifecycle status, amount precision (2 or 4 decimal places), and whether the trust commenced in the current FY. Store legal registrations as separate tenant-scoped registration records referencing a registration-type master; a tenant may have more than one.
+- **Tenant/Society** — canonical UUID is owned by Tenant Management. Accounting stores the same UUID as a local tenant root, plus authoritative profile, effective-dated address/contact collections, registration records, and one-to-one accounting settings (FY dates/lock, INR, cash basis, precision, commenced-FY comparison setting). Cross-database tenant/user UUID references are verified by service authorization/provisioning; they are not FKs.
 - **EntityTypeMaster / RegistrationTypeMaster** — product-controlled lists of supported entity categories and legal registration kinds. These are reference tables, not PostgreSQL enums, so new categories can be introduced through reviewed data/configuration rather than schema migration.
 - **User / PlatformRole / TenantMembership / AccessLevel** — authenticated identity, separate product-company platform-admin role, tenant membership, provisioning state, Read-only/Write access level, and Tenant Admin profile-management permission.
 - **CommitteeMember / Appointment** — person/contact details separated from one or more effective-dated appointments; role/designation and term dates.
@@ -14,8 +14,10 @@
 - **OpeningBalanceSetup** — onboarding as-of date, required-account completion state, balanced opening journal reference, and completing Write user/time. Normal posting is blocked until this setup is complete.
 - **AnnualBudget** — versioned probable receipts/disbursements by period, entity classification, approval/submission state, filing evidence, and applicable threshold-rule version.
 - **Account** — tenant or template chart account, code, name, type, parent, active dates.
-- **JournalEntry / JournalLine** — effective date, period, narration, source-kind master reference, controlled status reference, creator, confirmer, and poster user references, balanced debit/credit lines; the posted journal is the authoritative report source.
-- **EvidenceDocument** — persistent tenant-scoped object reference, checksum, media type, uploader, upload date, links to drafts/transactions, extraction status, and retention state. Access follows tenant membership and access level.
+- **TransactionTypeMaster / TenantTransactionAccountDefault** — controlled `INCOME`, `EXPENSE`, and `TRANSFER` types; tenant-level suggested accounts by type/line role, overrideable during capture.
+- **JournalEntry / JournalLine** — effective date, period, controlled transaction-type and source-kind references, controlled status, description, opaque creator/poster user UUIDs, and balanced debit/credit lines. The journal header classifies captured events; posted lines are the authoritative report source.
+- **EvidenceDocument** — persistent tenant-scoped object reference, checksum, media type, opaque uploader UUID, upload date, links to drafts/transactions, extraction status, and retention state. Access is uploader or Tenant Admin only.
+- **UploadBatch / ImportBatchRow** — one queued spreadsheet upload with durable aggregate progress/control totals and per-source-row normalized data, validation outcome/error, and accepted journal link. Queue processing state is retained in Accounting; worker/API contracts enforce tenant and actor UUIDs. Evidence documents are separate from spreadsheet batches.
 - **BankAccount / Statement / Reconciliation** — separate bank books and later reconciliation workpapers; automatic matching remains deferred.
 - **FixedDeposit / InvestmentRecord** — principal/instrument, institution, dates, terms, Section 35 review status and evidence; details require legal/accountant validation.
 - **PropertyRecord / PropertyEvent** — asset/property register and alienation history, order references, and evidence.
@@ -23,7 +25,7 @@
 - **Receipt** — controlled receipt number, issue/cancel state, payer, amount, linked income entry.
 - **ReportTemplate / TemplateVersion** — jurisdiction, entity/report type, effective years, editable layout/labels/row order, validation status, publisher, and immutable published versions. Statutory calculations and account mappings are controlled separately.
 - **ReportRun** — report type, period/as-of date, source ledger version, mapping/template version, current/previous comparative periods, output references, selected signatories, CA Membership No./UDIN, status, reviewer metadata.
-- **AuditEvent** — actor, tenant, action, object, timestamp, correlation ID, before/after or event detail as appropriate.
+- **Operational diagnostics** — structured logs/metrics/traces with tenant and correlation IDs, redaction and restricted access. A durable business AuditEvent subsystem is deferred from V1.
 - **AssistanceDraft** — tenant-scoped input/evidence references, extracted fields, confidence/uncertainty, model/rules versions, user edits, disposition, and tenant-isolated conversation/retrieval references.
 
 ## Modeling principles
@@ -46,6 +48,10 @@
 - Which records need immutable/versioned history, and what are retention requirements?
 - Are multiple currencies ever needed, or is INR the only supported currency?
 - Does a committee person need a login, or is this report-only contact information?
+
+## V1 boundary
+
+V1 migrations should include only tenant management/access, core profile and setup, contacts/addresses/registrations, chart and transaction defaults, opening journal, transactions/ledger, private evidence, queued import batch/row state, and Income & Expense/Balance Sheet reporting. Statutory schedules, annual budgets, investment/property legal registers, tax filing metadata, committee/trustee appointment rules, formal audit events, receipt numbering, and accrual/hybrid accounting remain later-phase concepts. See the [two-database ERD](entity-relationship.md) for the V1 diagrams and the separate future-scope list.
 
 
 
