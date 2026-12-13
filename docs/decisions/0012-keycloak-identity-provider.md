@@ -29,7 +29,7 @@ The application needs OAuth 2.0 / OpenID Connect sign-in for Product Admins and 
 
 1. Copy `.env.example` to `.env` and change the local-only passwords.
 2. Start dependencies with `docker compose up -d postgres keycloak`.
-3. Open Keycloak at `http://localhost:8080`, use the bootstrap admin credentials from `.env` for the Admin Console, then select the `society-local` realm. The development Product Admin is `product-admin`; its temporary password is also from `.env` and must be changed on first login.
-4. Run the API in the Development environment. `GET /api/v1/auth/me` requires a valid bearer access token for the configured issuer and `society-api` audience.
+3. Run `scripts/seed-local-product-admin.ps1`. It uses the bootstrap Admin Console credentials from `.env` to set the Product Admin's temporary password and prints the user's Keycloak subject for Tenant Management bootstrap. The password is not committed in the realm file and Keycloak requires it to be changed at first login.
+4. Run the Tenant Management API and gateway in Development. The API validates bearer tokens for the configured issuer and `society-api` audience; Product Admin authorization additionally checks the subject against the Control Plane assignment table.
 
-The Angular client is not implemented yet. Once it exists, it must use the `society-web` public client with Authorization Code + PKCE and must keep bearer tokens out of persistent browser storage where feasible.
+The Angular client uses the `society-web` public client with Authorization Code + PKCE and keeps access tokens in memory. It sends bearer tokens only to the configured gateway origin. After sign-in, the SPA calls `/api/v1/auth/me`; Tenant Management resolves Product Admin assignment by Keycloak subject in the Control Plane database and returns the navigation permission. API authorization remains authoritative. Realm roles may support identity-provider administration, but the SPA does not rely on them for this decision.

@@ -4,7 +4,7 @@ Cloud-based SaaS accounting platform for trusts/societies in India. Each trust/s
 
 ## Project status
 
-Phase 1A UI scaffolding is underway. Local Keycloak sign-in, the Product Admin tenant directory/create form, and a transparent tenant-workspace placeholder are present. Tenant provisioning APIs, tenant membership checks, and profile persistence are not implemented yet. See the [documentation index](docs/README.md), [Phase 1 readiness review](docs/product/phase-1-readiness-review.md), and [initial product vision](docs/product/vision.md).
+Phase 1A is underway. Product Admin tenant provisioning, invitation acceptance, active tenant membership lookup, and the first Accounting profile API/UI slice are scaffolded. The Accounting API checks membership with Tenant Management before accessing its separate database and applies tenant-keyed PostgreSQL RLS to profile records. Invitation delivery and outbox-driven tenant provisioning are still pending. See the [documentation index](docs/README.md), [Phase 1 readiness review](docs/product/phase-1-readiness-review.md), and [initial product vision](docs/product/vision.md).
 
 ## Current working direction
 
@@ -17,20 +17,38 @@ Phase 1A UI scaffolding is underway. Local Keycloak sign-in, the Product Admin t
 
 ## Local scaffold
 
-The current scaffold contains an Angular 22 app, API and domain/application/infrastructure project boundaries, local PostgreSQL databases, and a local Keycloak realm with API bearer-token validation. The UI login and Product Admin screens are wired to the OIDC boundary; the tenant directory and create form require the not-yet-implemented Tenant Management API to persist data.
+The current scaffold contains an Angular 22 app, a local Keycloak realm, an ASP.NET Core YARP gateway, a Tenant Management API, and an Accounting API. Product Admin and tenant membership authorization is checked against the Control Plane. Tenant profiles are stored in the separate Accounting database.
 
 Prerequisites: .NET 11 SDK, Node.js 26, npm, and Docker Desktop.
 
 ```powershell
 Copy-Item .env.example .env
-# Edit .env and change all local-only passwords before starting services.
+# Edit .env and change the Keycloak Admin Console password before starting services.
 docker compose up -d postgres keycloak
 $env:DOTNET_CLI_HOME = Join-Path (Get-Location) '.dotnet-cli'
 dotnet build SocietyPlatform.slnx
-dotnet run --project src/Society.Api
 ```
 
-Local Keycloak is available at http://localhost:8080. The local `society-local` realm, `society-web` SPA client, `society-api` audience, and temporary `product-admin` user are imported on first startup. The API validates bearer tokens and exposes `GET /api/v1/auth/me` as an authenticated integration seam. The Angular app runs separately:
+After Keycloak is healthy, run `./scripts/sync-local-keycloak-claims.ps1` to install the subject and verified-email token claims, then run `./scripts/seed-local-product-admin.ps1` to set a temporary Product Admin password from your ignored `.env` file. Sign out and back in after claim changes. In the first service terminal, start Tenant Management:
+
+```powershell
+dotnet run --project src/Society.TenantManagement.Api --urls http://localhost:5110
+```
+
+In a second terminal, start the Accounting API:
+
+```powershell
+dotnet run --project src/Society.Api --urls http://localhost:5100
+```
+
+In a second terminal, start the gateway:
+
+```powershell
+$env:DOTNET_CLI_HOME = Join-Path (Get-Location) '.dotnet-cli'
+dotnet run --project src/Society.Gateway --urls http://localhost:5108
+```
+
+Local Keycloak is available at http://localhost:8080. The local `society-local` realm, `society-web` SPA client, `society-api` audience, and temporary `product-admin` user are imported on first startup. The password stays out of the tracked realm export; Keycloak requires the temporary password to be changed at first sign-in. The Angular app runs separately:
 
 ```powershell
 Set-Location src/Society.Web
@@ -38,7 +56,7 @@ npm ci
 npm start
 ```
 
-Open http://localhost:4200. Use `product-admin` with the temporary password from `.env`; Keycloak requires a password change at first sign-in. The Product Admin directory and form are presentational/API-wired only; the Tenant Management endpoints, migrations, and provisioning workflow are still pending.
+Open http://localhost:4200 (or http://localhost:4300 when port 4200 is occupied) and sign in as `product-admin`. Do not use `local-admin` here: that username is only for the Keycloak Admin Console. The Product Admin password is the `KEYCLOAK_DEV_PRODUCT_ADMIN_PASSWORD` value in `.env`. The development API explorer is at http://localhost:5108/swagger. The Accounting API's explorer is at http://localhost:5100/swagger. Tenant Admins can check and accept invitations, select an organisation, and create/update its profile. Invitation email delivery and the provisioning outbox worker are not implemented yet.
 
 Keycloak runs in development mode and is bound to localhost only. Do not use its local realm export, credentials, or Compose configuration in production. See [Decision 0012](docs/decisions/0012-keycloak-identity-provider.md) for details and production work still required.
 

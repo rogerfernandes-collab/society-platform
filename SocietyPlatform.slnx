@@ -4,5 +4,7 @@
     <Project Path="src/Society.Application/Society.Application.csproj" />
     <Project Path="src/Society.Domain/Society.Domain.csproj" />
     <Project Path="src/Society.Infrastructure/Society.Infrastructure.csproj" />
+    <Project Path="src/Society.TenantManagement.Api/Society.TenantManagement.Api.csproj" />
+    <Project Path="src/Society.Gateway/Society.Gateway.csproj" />
   </Folder>
 </Solution>

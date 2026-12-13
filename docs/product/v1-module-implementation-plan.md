@@ -2,6 +2,15 @@
 
 **Status:** Proposed build plan based on current product decisions. Start with tenant provisioning and accounting setup; do not begin with AI or reporting.
 
+## Current implementation checkpoint (2026-12-13)
+
+- Angular Product Admin sign-in boundary, tenant directory, and create form are implemented.
+- Local Keycloak realm, YARP gateway, and Tenant Management API now exist as separate deployables. The API validates OIDC bearer tokens and checks Product Admin subjects against its Control Plane database.
+- Tenant create/list is persisted in the Control Plane. Creation records the initial Write + Tenant Admin invitation and an Accounting-provisioning outbox message in the same transaction.
+- Not complete: email delivery and invitation acceptance, Tenant Management user/membership APIs, Accounting provisioning consumer/reconciliation, disable/reactivate workflow, tenant profile API/UI, and production migrations/credentials.
+
+See the [Phase 1A API contract and implementation boundary](../architecture/tenant-management-api-v1.md).
+
 ## Recommended architecture shape
 
 Build an API microservice architecture: one Angular application with separate Product Admin and Tenant workspaces, an ASP.NET Core API Gateway, and separate Tenant Management, Accounting, Import, and Reporting services. Tenant Management owns the Tenant Management PostgreSQL database; Accounting owns the Accounting PostgreSQL database. Import and Reporting call Accounting service contracts and never connect directly to its database. Use separate credentials for the two database owners. Product Admin routes go only to Tenant Management; accounting endpoints enforce tenant membership and RLS. The technical component view is in [the architecture diagrams](../architecture/technical-architecture-diagrams.md).

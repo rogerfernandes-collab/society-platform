@@ -2,6 +2,105 @@
 
 **Status:** V1 logical model for review; not a migration schema. This document shows two independent PostgreSQL databases. The diagrams intentionally contain no cross-database foreign keys.
 
+> **Implementation note (Phase 1A):** The logical diagrams below include planned tables. The current Tenant Management API implements Product Admin tenant provisioning, invitations, and subject-keyed memberships; the Accounting API implements tenant roots and the core profile/address/contact/registration tables shown in [its profile schema](../../src/Society.Api/accounting-schema.sql). Identity lifecycle automation, invitation delivery, and outbox consumption remain follow-up work.
+
+## Phase 1A Tenant Management schema
+
+This is the current API bootstrap schema, not the complete target Control Plane model. Master values use numeric keys and local foreign keys; the API maps their codes to readable JSON values. Product Admin authorization uses the Keycloak subject as an opaque external identity key.
+
+~~~mermaid
+erDiagram
+    TENANT_ENTITY_TYPES ||--o{ TENANTS : classifies
+    TENANT_STATUSES ||--o{ TENANTS : controls
+    TENANT_PROVISIONING_STATES ||--o{ TENANTS : tracks
+    TENANTS ||--o{ TENANT_INVITATIONS : invites
+    TENANT_ACCESS_LEVELS ||--o{ TENANT_INVITATIONS : grants
+    INVITATION_STATUSES ||--o{ TENANT_INVITATIONS : tracks
+    TENANTS ||--o{ TENANT_MEMBERSHIPS : grants
+    TENANT_ACCESS_LEVELS ||--o{ TENANT_MEMBERSHIPS : grants
+    MEMBERSHIP_STATUSES ||--o{ TENANT_MEMBERSHIPS : governs
+    TENANTS ||--o{ PROVISIONING_OUTBOX : queues
+    PROVISIONING_EVENT_TYPES ||--o{ PROVISIONING_OUTBOX : identifies
+
+    PRODUCT_ADMIN_ASSIGNMENTS {
+        text identity_subject PK
+        timestamptz created_at
+        boolean is_enabled
+    }
+    TENANTS {
+        uuid tenant_id PK
+        varchar name
+        smallint entity_type_id FK
+        smallint tenant_status_id FK
+        timestamptz created_at
+        text created_by_subject
+        varchar initial_admin_email
+        smallint accounting_provisioning_state FK
+    }
+    TENANT_ENTITY_TYPES {
+        smallint entity_type_id PK
+        text code UK
+        text display_name
+    }
+    TENANT_STATUSES {
+        smallint tenant_status_id PK
+        text code UK
+        text display_name
+    }
+    TENANT_PROVISIONING_STATES {
+        smallint provisioning_state_id PK
+        text code UK
+        text display_name
+    }
+    TENANT_ACCESS_LEVELS {
+        smallint access_level_id PK
+        text code UK
+        text display_name
+    }
+    INVITATION_STATUSES {
+        smallint invitation_status_id PK
+        text code UK
+        text display_name
+    }
+    MEMBERSHIP_STATUSES {
+        smallint membership_status_id PK
+        text code UK
+        text display_name
+        boolean grants_access
+    }
+    TENANT_INVITATIONS {
+        uuid invitation_id PK
+        uuid tenant_id FK
+        varchar email
+        smallint access_level_id FK
+        boolean tenant_admin
+        smallint invitation_state FK
+        timestamptz created_at
+        timestamptz accepted_at
+    }
+    TENANT_MEMBERSHIPS {
+        uuid tenant_id PK,FK
+        text identity_subject PK
+        smallint access_level_id FK
+        boolean tenant_admin
+        smallint membership_status_id FK
+        timestamptz created_at
+    }
+    PROVISIONING_EVENT_TYPES {
+        smallint event_type_id PK
+        text code UK
+    }
+    PROVISIONING_OUTBOX {
+        uuid message_id PK
+        uuid tenant_id FK
+        smallint event_type FK
+        timestamptz created_at
+        timestamptz dispatched_at
+    }
+~~~
+
+Tenant creation inserts a pending tenant, initial Write + Tenant Admin invitation record, and Accounting-provisioning outbox message in one Control Plane transaction. Current V1 does not yet dispatch the invitation or consume the provisioning message, so the tenant remains pending. The outbox is the integration seam for a later retryable worker; it is not yet an end-to-end saga.
+
 ## Boundary and cross-database integrity
 
 Tenant Management owns the canonical `tenant_id` UUID and user identity UUIDs. During provisioning, the same `tenant_id` is seeded as a local tenant-root row in Accounting. Accounting records the UUIDs of tenant/user principals when needed, but these are **opaque UUID references**, not foreign keys to Tenant Management. The same applies to `created_by`, `posted_by`, `uploaded_by`, `requested_by`, and similar actor columns. Tenant Management and Accounting services enforce that the caller is authenticated, has active membership in that tenant, and has the required Read-only/Write/Tenant Admin permission before a command or query is accepted. Provisioning and reconciliation services verify that the canonical tenant UUID exists in both stores. There is no cross-database transaction or PostgreSQL FK.

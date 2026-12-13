@@ -24,7 +24,7 @@
   <div class="toolbar">
     <mat-form-field appearance="outline" class="search-field">
       <mat-label>Search tenants</mat-label>
-      <input matInput [(ngModel)]="search" placeholder="Name or tenant ID" />
+      <input matInput [(ngModel)]="search" placeholder="Organisation name" />
       <span matTextPrefix class="search-symbol" aria-hidden="true">⌕&nbsp;</span>
     </mat-form-field>
     <label class="filter-label" for="status-filter">Status</label>
@@ -37,26 +37,24 @@
     <button class="refresh-button" type="button" (click)="retry()" aria-label="Refresh tenant list">↻</button>
   </div>
 
-  @if (apiUnavailable()) {
+  @if (loadError()) {
     <div class="connection-notice" role="status">
-      <div><strong>Tenant directory API is not connected yet</strong><span>The screen is ready, but tenant records will appear here once the Product Admin API is implemented.</span></div>
+      <div><strong>Could not load tenant directory</strong><span>Check your connection and access, then try again.</span></div>
       <button type="button" (click)="retry()">Retry</button>
     </div>
   }
 
   @if (loading()) {
     <div class="loading-row"><span class="spinner"></span> Loading tenant directory…</div>
-  } @else if (!apiUnavailable() && filteredTenants.length > 0) {
+  } @else if (!loadError() && filteredTenants.length > 0) {
     <div class="table-wrap">
       <table>
-        <thead><tr><th>ORGANISATION</th><th>ENTITY TYPE</th><th>TENANT ID</th><th>CREATED</th><th>STATUS</th><th></th></tr></thead>
+        <thead><tr><th>ORGANISATION</th><th>ENTITY TYPE</th><th>STATUS</th><th></th></tr></thead>
         <tbody>
           @for (tenant of filteredTenants; track tenant.tenantId) {
             <tr>
               <td><span class="tenant-avatar">{{ tenant.name.slice(0, 1).toUpperCase() }}</span><strong>{{ tenant.name }}</strong></td>
               <td><span class="entity-tag">{{ tenant.entityType === 'trust' ? 'Trust' : 'Society' }}</span></td>
-              <td><code>{{ tenant.tenantId }}</code></td>
-              <td>{{ tenant.createdAt | date:'dd MMM yyyy' }}</td>
               <td><span class="status" [class.active]="tenant.status === 'active'" [class.pending]="tenant.status === 'pending'" [class.disabled]="tenant.status === 'disabled'">{{ tenant.status }}</span></td>
               <td><button class="row-action" type="button" aria-label="Tenant actions">•••</button></td>
             </tr>
@@ -64,7 +62,7 @@
         </tbody>
       </table>
     </div>
-  } @else if (!apiUnavailable()) {
+  } @else if (!loadError()) {
     <div class="empty-state">
       <div class="empty-art" aria-hidden="true">
         <span class="art-back"></span><span class="art-front"><svg viewBox="0 0 24 24"><path d="M4 20V8l8-4 8 4v12h-5v-6H9v6H4Zm2-2h1v-2H6v2Zm0-4h1v-2H6v2Zm0-4h1V8H6v2Zm5 0h2V8h-2v2Zm5 0h1V8h-1v2Zm0 8h1v-2h-1v2Zm0-4h1v-2h-1v2Z" /></svg></span>

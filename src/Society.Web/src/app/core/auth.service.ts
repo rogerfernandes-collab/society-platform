@@ -47,9 +47,9 @@ export class AuthService {
         silentCheckSsoRedirectUri: `${window.location.origin}/silent-check-sso.html`,
       });
       this.keycloak = client;
-      this.updatePrincipal();
-      client.onAuthSuccess = () => this.updatePrincipal();
-      client.onAuthLogout = () => this.updatePrincipal();
+      await this.updatePrincipal();
+      client.onAuthSuccess = () => { void this.updatePrincipal(); };
+      client.onAuthLogout = () => { void this.updatePrincipal(); };
       client.onTokenExpired = () => void client.updateToken(30).then(() => this.updatePrincipal()).catch(() => this.logout());
     } catch {
       this.unavailable.set(true);
@@ -75,14 +75,35 @@ export class AuthService {
     await this.keycloak.logout({ redirectUri: `${window.location.origin}/login` });
   }
 
-  private updatePrincipal(): void {
+  private async updatePrincipal(): Promise<void> {
     const parsed = this.keycloak?.tokenParsed as
       | { preferred_username?: string; realm_access?: { roles?: string[] } }
       | undefined;
     const roles = parsed?.realm_access?.roles ?? [];
-    this.authenticated.set(Boolean(this.keycloak?.authenticated));
+    const isAuthenticated = Boolean(this.keycloak?.authenticated);
+    this.authenticated.set(isAuthenticated);
     this.username.set(parsed?.preferred_username ?? '');
     this.canManageTenants.set(roles.includes('product-admin'));
+
+    const config = this.runtimeConfig.config();
+    const token = this.keycloak?.token;
+    if (!isAuthenticated || !config || !token) {
+      this.canManageTenants.set(false);
+      return;
+    }
+
+    try {
+      const response = await fetch(`${config.apiBaseUrl}/api/v1/auth/me`, {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+      });
+      if (response.ok) {
+        const principal = (await response.json()) as { isProductAdmin?: boolean };
+        this.canManageTenants.set(principal.isProductAdmin === true);
+      }
+    } catch {
+      // Keep the token role as a navigation hint if the API is temporarily unreachable.
+    }
   }
 
   private isSafeReturnPath(value: string): boolean {

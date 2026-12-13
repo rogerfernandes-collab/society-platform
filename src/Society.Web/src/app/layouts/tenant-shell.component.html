@@ -3,12 +3,6 @@
     <a class="brand" routerLink="/tenant"><span class="brand-mark">S</span><span>Society Platform</span></a>
     <div class="tenant-user"><span>{{ auth.username() }}</span><button mat-button type="button" (click)="signOut()">Sign out</button></div>
   </header>
-  <section class="tenant-content">
-    <div class="eyebrow">TENANT WORKSPACE</div>
-    <h1>Your organisation workspace is next.</h1>
-    <p>Sign-in is connected. The application still needs the Tenant Management membership and tenant-profile APIs before it can select or display an organisation.</p>
-    <div class="status-card"><span class="status-mark">i</span><div><strong>Tenant access has not been verified</strong><span>This screen is a UI shell only. No accounting information is loaded until the server confirms your active tenant membership.</span></div></div>
-    <a class="return-link" routerLink="/login">Return to sign in <span>→</span></a>
-  </section>
+  <router-outlet />
   <footer>Private workspaces for trusts and societies</footer>
 </main>

@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { loginGuard, productAdminGuard, signedInGuard, workspaceGuard } from './core/auth.guards';
+import { loginGuard, productAdminGuard, tenantWorkspaceGuard, workspaceGuard } from './core/auth.guards';
 export const routes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'workspace' },
   { path: 'login', loadComponent: () => import('./pages/login-page.component').then((m) => m.LoginPageComponent), canActivate: [loginGuard] },
@@ -14,7 +14,16 @@ export const routes: Routes = [
       { path: 'tenants', loadComponent: () => import('./pages/tenant-directory.component').then((m) => m.TenantDirectoryComponent) },
     ],
   },
-  { path: 'tenant', loadComponent: () => import('./layouts/tenant-shell.component').then((m) => m.TenantShellComponent), canActivate: [signedInGuard] },
+  {
+    path: 'tenant',
+    loadComponent: () => import('./layouts/tenant-shell.component').then((m) => m.TenantShellComponent),
+    canActivate: [tenantWorkspaceGuard],
+    children: [
+      { path: '', loadComponent: () => import('./pages/tenant-home.component').then((m) => m.TenantHomeComponent) },
+      { path: ':tenantId', pathMatch: 'full', redirectTo: ':tenantId/profile' },
+      { path: ':tenantId/profile', loadComponent: () => import('./pages/tenant-profile.component').then((m) => m.TenantProfileComponent) },
+    ],
+  },
   {
     path: 'access-denied',
     loadComponent: () => import('./pages/status-page.component').then((m) => m.StatusPageComponent),

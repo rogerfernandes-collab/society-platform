@@ -9,6 +9,14 @@ export const signedInGuard: CanActivateFn = async (_route, state) => {
   return auth.authenticated() || router.createUrlTree(['/login'], { queryParams: { returnUrl: state.url } });
 };
 
+export const tenantWorkspaceGuard: CanActivateFn = async (_route, state) => {
+  const auth = inject(AuthService);
+  const router = inject(Router);
+  await auth.initialize();
+  if (!auth.authenticated()) return router.createUrlTree(['/login'], { queryParams: { returnUrl: state.url } });
+  return auth.canManageTenants() ? router.createUrlTree(['/admin/tenants']) : true;
+};
+
 export const productAdminGuard: CanActivateFn = async () => {
   const auth = inject(AuthService);
   const router = inject(Router);

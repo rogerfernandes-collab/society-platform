@@ -30,6 +30,7 @@ This folder is the project knowledge base. Status and source confidence are stat
 - [Ledger schema proposal](architecture/ledger-schema.md)
 - [Entity relationship diagram](architecture/entity-relationship.md)
 - [Database and architecture design review](architecture/design-review.md)
+- [Tenant Management API V1 contract](architecture/tenant-management-api-v1.md)
 
 ## Trust and operations
 

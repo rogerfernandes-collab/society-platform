@@ -37,7 +37,7 @@ export class CreateTenantComponent {
     this.tenantApi.createTenant(this.form.getRawValue()).subscribe({
       next: () => { void this.router.navigate(['/admin/tenants']); },
       error: () => {
-        this.apiError.set('The tenant provisioning API is not connected yet. Your form has been kept, but no tenant was created.');
+        this.apiError.set('We could not provision this tenant. Your entries are still here; check the details and try again.');
         this.saving.set(false);
       },
     });

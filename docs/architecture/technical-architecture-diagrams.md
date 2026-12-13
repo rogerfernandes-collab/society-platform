@@ -1,6 +1,6 @@
 # V1 technical architecture and module flows
 
-**Status:** Proposed diagrams for architecture review; hosting is Azure in India, with exact region and Azure services not yet selected.
+**Status:** Target architecture diagrams; local YARP gateway and Tenant Management API are implemented as the first service slice. Hosting is Azure in India, with exact region and Azure services not yet selected.
 
 These diagrams show an API gateway and four separately deployed business services: Tenant Management, Accounting, Import, and Reporting. Product Admin and tenant users may share the Angular application, while service data access remains bounded by the two agreed databases.
 
