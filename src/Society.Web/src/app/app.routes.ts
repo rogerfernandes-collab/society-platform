@@ -1,0 +1,24 @@
+import { Routes } from '@angular/router';
+import { loginGuard, productAdminGuard, signedInGuard, workspaceGuard } from './core/auth.guards';
+export const routes: Routes = [
+  { path: '', pathMatch: 'full', redirectTo: 'workspace' },
+  { path: 'login', loadComponent: () => import('./pages/login-page.component').then((m) => m.LoginPageComponent), canActivate: [loginGuard] },
+  { path: 'workspace', canActivate: [workspaceGuard], loadComponent: () => import('./pages/status-page.component').then((m) => m.StatusPageComponent) },
+  {
+    path: 'admin',
+    loadComponent: () => import('./layouts/admin-shell.component').then((m) => m.AdminShellComponent),
+    canActivate: [productAdminGuard],
+    children: [
+      { path: '', pathMatch: 'full', redirectTo: 'tenants' },
+      { path: 'tenants/new', loadComponent: () => import('./pages/create-tenant.component').then((m) => m.CreateTenantComponent) },
+      { path: 'tenants', loadComponent: () => import('./pages/tenant-directory.component').then((m) => m.TenantDirectoryComponent) },
+    ],
+  },
+  { path: 'tenant', loadComponent: () => import('./layouts/tenant-shell.component').then((m) => m.TenantShellComponent), canActivate: [signedInGuard] },
+  {
+    path: 'access-denied',
+    loadComponent: () => import('./pages/status-page.component').then((m) => m.StatusPageComponent),
+    data: { code: '403', title: 'Access denied', description: 'This workspace is not available to the signed-in account.' },
+  },
+  { path: '**', loadComponent: () => import('./pages/status-page.component').then((m) => m.StatusPageComponent) },
+];

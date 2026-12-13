@@ -1,0 +1,63 @@
+<main class="login-page">
+  <section class="story-panel">
+    <a class="brand" routerLink="/login" aria-label="Society Platform home">
+      <span class="brand-mark" aria-hidden="true">S</span>
+      <span>Society Platform</span>
+    </a>
+
+    <div class="story-copy">
+      <span class="eyebrow">ACCOUNTING, MADE CLEAR</span>
+      <h1>Good governance<br />starts with clear books.</h1>
+      <p>One secure workspace for trusts and societies to manage their accounts with confidence.</p>
+      <div class="story-note">
+        <span class="note-icon" aria-hidden="true">✓</span>
+        <span>Private by design. Each organisation sees only its own information.</span>
+      </div>
+    </div>
+
+    <div class="story-footer">Built for the people who keep communities moving.</div>
+    <div class="decor decor-one" aria-hidden="true"></div>
+    <div class="decor decor-two" aria-hidden="true"></div>
+  </section>
+
+  <section class="signin-panel" aria-labelledby="signin-title">
+    <div class="signin-card">
+      <div class="mobile-brand brand">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <span>Society Platform</span>
+      </div>
+      <div class="signin-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.1c0 4.7 3.2 8.9 7.5 9.9 4.3-1 7.5-5.2 7.5-9.9V6L12 3Zm0 2.1 5.5 2.2v3.8c0 3.7-2.4 7.1-5.5 8.1-3.1-1-5.5-4.4-5.5-8.1V7.3L12 5.1Zm-1 9.5-2.1-2.1-1.4 1.4 3.5 3.5 5.5-5.5-1.4-1.4-4.1 4.1Z" /></svg>
+      </div>
+      <span class="eyebrow">WELCOME BACK</span>
+      <h2 id="signin-title">Sign in to your workspace</h2>
+      <p class="intro">Continue securely with your organisation account.</p>
+
+      @if (auth.unavailable()) {
+        <div class="notice notice-warning" role="status">
+          <strong>Sign-in service unavailable</strong>
+          <span>For local development, start Keycloak with <code>docker compose up -d keycloak</code>.</span>
+        </div>
+      }
+      @if (message()) {
+        <div class="notice notice-error" role="alert">{{ message() }}</div>
+      }
+
+      <button mat-flat-button class="signin-button" type="button" [disabled]="signingIn()" (click)="signIn()">
+        @if (signingIn()) { <span class="spinner" aria-hidden="true"></span> }
+        {{ signingIn() ? 'Connecting…' : 'Continue to secure sign in' }}
+        @if (!signingIn()) {
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13m-5-5 5 5-5 5" /></svg>
+        }
+      </button>
+
+      <div class="signin-divider"><span>SECURE ACCESS</span></div>
+      <div class="security-caption">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4.5 6v5.1c0 4.7 3.2 8.9 7.5 9.9 4.3-1 7.5-5.2 7.5-9.9V6L12 3Zm0 2.1 5.5 2.2v3.8c0 3.7-2.4 7.1-5.5 8.1-3.1-1-5.5-4.4-5.5-8.1V7.3L12 5.1Z" /></svg>
+        <span>Your password is managed by the secure identity provider. We never store it in this application.</span>
+      </div>
+      <p class="help-copy">Need help accessing your account? Contact your organisation administrator.</p>
+    </div>
+    <footer class="signin-legal">© 2026 Society Platform <span>•</span> Secure access for trusts and societies</footer>
+  </section>
+</main>

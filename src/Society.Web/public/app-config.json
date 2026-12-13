@@ -1,0 +1,8 @@
+{
+  "apiBaseUrl": "http://localhost:5108",
+  "keycloak": {
+    "url": "http://localhost:8080",
+    "realm": "society-local",
+    "clientId": "society-web"
+  }
+}

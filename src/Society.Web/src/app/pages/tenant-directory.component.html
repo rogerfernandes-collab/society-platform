@@ -1,0 +1,82 @@
+<section class="page-content">
+  <div class="page-heading">
+    <div>
+      <div class="eyebrow">PLATFORM ADMINISTRATION</div>
+      <h1>Tenant management</h1>
+      <p>Provision and manage trust and society workspaces.</p>
+    </div>
+    <a mat-flat-button class="primary-action" routerLink="/admin/tenants/new">
+      <span class="plus">+</span> Create tenant
+    </a>
+  </div>
+
+  <div class="callout">
+    <span class="callout-mark">i</span>
+    <p><strong>Product Admin view</strong><span>This directory contains tenant name, entity type and lifecycle status only. Accounting data and uploaded documents stay in the tenant workspace.</span></p>
+    <span class="preview-pill">EARLY ACCESS</span>
+  </div>
+
+  <div class="section-title-row">
+    <div><h2>Tenants</h2><span class="record-count">{{ tenants().length }} records</span></div>
+    <a class="text-link" routerLink="/admin/tenants/new">Provision a workspace <span>→</span></a>
+  </div>
+
+  <div class="toolbar">
+    <mat-form-field appearance="outline" class="search-field">
+      <mat-label>Search tenants</mat-label>
+      <input matInput [(ngModel)]="search" placeholder="Name or tenant ID" />
+      <span matTextPrefix class="search-symbol" aria-hidden="true">⌕&nbsp;</span>
+    </mat-form-field>
+    <label class="filter-label" for="status-filter">Status</label>
+    <select id="status-filter" class="status-select" [(ngModel)]="statusFilter">
+      <option value="all">All statuses</option>
+      <option value="active">Active</option>
+      <option value="pending">Pending setup</option>
+      <option value="disabled">Disabled</option>
+    </select>
+    <button class="refresh-button" type="button" (click)="retry()" aria-label="Refresh tenant list">↻</button>
+  </div>
+
+  @if (apiUnavailable()) {
+    <div class="connection-notice" role="status">
+      <div><strong>Tenant directory API is not connected yet</strong><span>The screen is ready, but tenant records will appear here once the Product Admin API is implemented.</span></div>
+      <button type="button" (click)="retry()">Retry</button>
+    </div>
+  }
+
+  @if (loading()) {
+    <div class="loading-row"><span class="spinner"></span> Loading tenant directory…</div>
+  } @else if (!apiUnavailable() && filteredTenants.length > 0) {
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>ORGANISATION</th><th>ENTITY TYPE</th><th>TENANT ID</th><th>CREATED</th><th>STATUS</th><th></th></tr></thead>
+        <tbody>
+          @for (tenant of filteredTenants; track tenant.tenantId) {
+            <tr>
+              <td><span class="tenant-avatar">{{ tenant.name.slice(0, 1).toUpperCase() }}</span><strong>{{ tenant.name }}</strong></td>
+              <td><span class="entity-tag">{{ tenant.entityType === 'trust' ? 'Trust' : 'Society' }}</span></td>
+              <td><code>{{ tenant.tenantId }}</code></td>
+              <td>{{ tenant.createdAt | date:'dd MMM yyyy' }}</td>
+              <td><span class="status" [class.active]="tenant.status === 'active'" [class.pending]="tenant.status === 'pending'" [class.disabled]="tenant.status === 'disabled'">{{ tenant.status }}</span></td>
+              <td><button class="row-action" type="button" aria-label="Tenant actions">•••</button></td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else if (!apiUnavailable()) {
+    <div class="empty-state">
+      <div class="empty-art" aria-hidden="true">
+        <span class="art-back"></span><span class="art-front"><svg viewBox="0 0 24 24"><path d="M4 20V8l8-4 8 4v12h-5v-6H9v6H4Zm2-2h1v-2H6v2Zm0-4h1v-2H6v2Zm0-4h1V8H6v2Zm5 0h2V8h-2v2Zm5 0h1V8h-1v2Zm0 8h1v-2h-1v2Zm0-4h1v-2h-1v2Z" /></svg></span>
+      </div>
+      <span class="eyebrow">A CLEAR START</span>
+      <h3>{{ search || statusFilter !== 'all' ? 'No tenants match these filters' : 'Your tenant directory is ready' }}</h3>
+      <p>{{ search || statusFilter !== 'all' ? 'Try a different name or status filter.' : 'When you provision an organisation, its workspace will appear here.' }}</p>
+      @if (!search && statusFilter === 'all') {
+        <a mat-flat-button class="primary-action" routerLink="/admin/tenants/new"><span class="plus">+</span> Create your first tenant</a>
+      }
+    </div>
+  }
+
+  <footer class="page-foot"><span>Tenant records are provisioned in the Control Plane.</span><span>Need assistance? Contact platform support.</span></footer>
+</section>

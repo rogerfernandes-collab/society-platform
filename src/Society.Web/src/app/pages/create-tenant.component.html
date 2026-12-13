@@ -1,0 +1,61 @@
+<section class="page-content">
+  <a class="back-link" routerLink="/admin/tenants"><span>←</span> Back to tenants</a>
+  <div class="page-heading">
+    <div>
+      <div class="eyebrow">PLATFORM ADMINISTRATION <span>/</span> NEW WORKSPACE</div>
+      <h1>Create a tenant</h1>
+      <p>Start a new workspace for a trust or society.</p>
+    </div>
+    <div class="step-indicator"><span class="step-current">01</span><small>NEW WORKSPACE</small></div>
+  </div>
+
+  <div class="create-layout">
+    <form class="form-card" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+      <div class="card-heading"><span class="step-badge">01</span><div><h2>Organisation details</h2><p>This creates a secure tenant workspace.</p></div></div>
+      <div class="form-body">
+        <mat-form-field appearance="outline" class="full-field">
+          <mat-label>Trust or society name</mat-label>
+          <input matInput formControlName="name" placeholder="e.g. Green Valley Welfare Society" autocomplete="organization" />
+          @if (form.controls.name.hasError('required') && form.controls.name.touched) { <mat-error>Enter the organisation name.</mat-error> }
+          @if (form.controls.name.hasError('maxlength')) { <mat-error>Name must be 160 characters or fewer.</mat-error> }
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="full-field">
+          <mat-label>Organisation type</mat-label>
+          <mat-select formControlName="entityType">
+            <mat-option value="trust">Trust</mat-option>
+            <mat-option value="society">Society</mat-option>
+          </mat-select>
+          <mat-hint>Registration details are completed by the Tenant Admin after sign-in.</mat-hint>
+        </mat-form-field>
+
+        <div class="section-divider"><span>INITIAL ACCESS</span></div>
+        <mat-form-field appearance="outline" class="full-field">
+          <mat-label>Initial Tenant Admin email</mat-label>
+          <input matInput type="email" formControlName="initialAdminEmail" placeholder="admin@organisation.org" autocomplete="email" />
+          @if (form.controls.initialAdminEmail.hasError('required') && form.controls.initialAdminEmail.touched) { <mat-error>Enter an email address.</mat-error> }
+          @if (form.controls.initialAdminEmail.hasError('email') && form.controls.initialAdminEmail.touched) { <mat-error>Enter a valid email address.</mat-error> }
+          <mat-hint>This person will receive Write access and Tenant Admin permissions.</mat-hint>
+        </mat-form-field>
+      </div>
+
+      @if (apiError()) { <div class="form-error" role="alert"><strong>Not saved</strong><span>{{ apiError() }}</span></div> }
+
+      <div class="form-footer">
+        <a mat-button routerLink="/admin/tenants">Cancel</a>
+        <button mat-flat-button class="primary-action" type="submit" [disabled]="saving()">
+          {{ saving() ? 'Creating workspace…' : 'Provision tenant' }} <span aria-hidden="true">→</span>
+        </button>
+      </div>
+    </form>
+
+    <aside class="side-info">
+      <div class="info-icon"><svg viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.1c0 4.7 3.2 8.9 7.5 9.9 4.3-1 7.5-5.2 7.5-9.9V6L12 3Zm0 2.1 5.5 2.2v3.8c0 3.7-2.4 7.1-5.5 8.1-3.1-1-5.5-4.4-5.5-8.1V7.3L12 5.1Z" /></svg></div>
+      <h3>Separate by design</h3>
+      <p>Each organisation gets its own accounting context. Product Admin can manage workspace access without opening the tenant’s books or documents.</p>
+      <div class="info-divider"></div>
+      <div class="next-step"><span>AFTER PROVISIONING</span><p>The invited Tenant Admin completes the organisation profile and registration details from their workspace.</p></div>
+      <div class="data-note"><span>i</span><p>Trust or Society is the platform tenant type. Maharashtra registration types are collected in the tenant profile.</p></div>
+    </aside>
+  </div>
+</section>
