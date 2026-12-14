@@ -22,6 +22,38 @@ export interface TenantMembership extends TenantSummary {
   isTenantAdmin: boolean;
 }
 
+export interface TenantUser {
+  identitySubject: string;
+  email: string | null;
+  accessLevel: 'read-only' | 'write';
+  isTenantAdmin: boolean;
+  status: 'active' | 'disabled';
+  createdAt: string;
+  updatedAt: string;
+  disabledAt: string | null;
+}
+
+export interface TenantInvitation {
+  invitationId: string;
+  email: string;
+  accessLevel: 'read-only' | 'write';
+  isTenantAdmin: boolean;
+  status: 'pending' | 'accepted' | 'expired' | 'revoked';
+  createdAt: string;
+  acceptedAt: string | null;
+}
+
+export interface TenantAccess {
+  accessLevel: 'read-only' | 'write';
+  isTenantAdmin: boolean;
+}
+
+export interface CreateTenantInvitationRequest {
+  email: string;
+  accessLevel: 'read-only' | 'write';
+  isTenantAdmin: boolean;
+}
+
 export interface TenantProfile {
   tenantId: string;
   displayName: string;
@@ -62,5 +94,36 @@ export class TenantApiService {
 
   saveProfile(tenantId: string, profile: TenantProfileUpdate) {
     return this.http.put<void>(`${this.config.config()?.apiBaseUrl}/api/v1/accounting/tenants/${tenantId}/profile`, profile);
+  }
+
+  getTenantAccess(tenantId: string) {
+    return this.http.get<TenantAccess>(`${this.config.config()?.apiBaseUrl}/api/v1/me/tenants/${tenantId}/access`);
+  }
+
+  listTenantUsers(tenantId: string) {
+    return this.http.get<TenantUser[]>(`${this.config.config()?.apiBaseUrl}/api/v1/tenants/${tenantId}/users`);
+  }
+
+  listTenantInvitations(tenantId: string) {
+    return this.http.get<TenantInvitation[]>(`${this.config.config()?.apiBaseUrl}/api/v1/tenants/${tenantId}/invitations`);
+  }
+
+  createTenantInvitation(tenantId: string, invitation: CreateTenantInvitationRequest) {
+    return this.http.post<TenantInvitation>(`${this.config.config()?.apiBaseUrl}/api/v1/tenants/${tenantId}/invitations`, invitation);
+  }
+
+  revokeTenantInvitation(tenantId: string, invitationId: string) {
+    return this.http.post<void>(`${this.config.config()?.apiBaseUrl}/api/v1/tenants/${tenantId}/invitations/${invitationId}/revoke`, {});
+  }
+
+  updateTenantUser(tenantId: string, user: Pick<TenantUser, 'identitySubject' | 'accessLevel' | 'isTenantAdmin'>) {
+    return this.http.put<void>(`${this.config.config()?.apiBaseUrl}/api/v1/tenants/${tenantId}/users/${encodeURIComponent(user.identitySubject)}`, {
+      accessLevel: user.accessLevel,
+      isTenantAdmin: user.isTenantAdmin,
+    });
+  }
+
+  changeTenantUserStatus(tenantId: string, user: TenantUser, action: 'deactivate' | 'reactivate') {
+    return this.http.post<void>(`${this.config.config()?.apiBaseUrl}/api/v1/tenants/${tenantId}/users/${encodeURIComponent(user.identitySubject)}/${action}`, {});
   }
 }

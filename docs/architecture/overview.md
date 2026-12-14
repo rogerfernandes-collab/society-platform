@@ -4,6 +4,7 @@
 
 See the [database and architecture design review](design-review.md) and [entity relationship diagram](entity-relationship.md) before treating this as an implementation blueprint.
 See [technical architecture and module flow diagrams](technical-architecture-diagrams.md) for deployable components and V1 workflows.
+See [technical implementation requirements](technical-implementation-requirements.md) for mandatory code-layering and dependency rules.
 
 ## Product shape
 

@@ -76,15 +76,21 @@ erDiagram
         boolean tenant_admin
         smallint invitation_state FK
         timestamptz created_at
+        text created_by_subject
+        text accepted_by_subject
         timestamptz accepted_at
     }
     TENANT_MEMBERSHIPS {
         uuid tenant_id PK,FK
         text identity_subject PK
+        varchar email
         smallint access_level_id FK
         boolean tenant_admin
         smallint membership_status_id FK
         timestamptz created_at
+        timestamptz updated_at
+        timestamptz disabled_at
+        text disabled_by_subject
     }
     PROVISIONING_EVENT_TYPES {
         smallint event_type_id PK
@@ -99,7 +105,7 @@ erDiagram
     }
 ~~~
 
-Tenant creation inserts a pending tenant, initial Write + Tenant Admin invitation record, and Accounting-provisioning outbox message in one Control Plane transaction. Current V1 does not yet dispatch the invitation or consume the provisioning message, so the tenant remains pending. The outbox is the integration seam for a later retryable worker; it is not yet an end-to-end saga.
+Tenant creation inserts a pending tenant, initial Write + Tenant Admin invitation record, and Accounting-provisioning outbox message in one Control Plane transaction. Tenant Admins can create additional local invitation records, change member access, and deactivate or reactivate memberships; invitation email is not sent. The outbox is not consumed yet, so Accounting provisioning is still deferred until profile setup.
 
 ## Boundary and cross-database integrity
 

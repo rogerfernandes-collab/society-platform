@@ -94,16 +94,30 @@ CREATE TABLE IF NOT EXISTS tenant_invitations (
     tenant_admin boolean NOT NULL DEFAULT true,
     invitation_state smallint NOT NULL DEFAULT 1 REFERENCES invitation_statuses(invitation_status_id),
     created_at timestamptz NOT NULL DEFAULT now(),
+    created_by_subject text NULL,
+    accepted_by_subject text NULL,
     accepted_at timestamptz NULL
 );
+ALTER TABLE tenant_invitations ADD COLUMN IF NOT EXISTS created_by_subject text NULL;
+ALTER TABLE tenant_invitations ADD COLUMN IF NOT EXISTS accepted_by_subject text NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS ux_tenant_invitations_pending_email
+    ON tenant_invitations(tenant_id, lower(email)) WHERE invitation_state = 1;
 
 CREATE TABLE IF NOT EXISTS tenant_memberships (
     tenant_id uuid NOT NULL REFERENCES tenants(tenant_id),
     identity_subject text NOT NULL,
+    email varchar(254) NULL,
     access_level_id smallint NOT NULL REFERENCES tenant_access_levels(access_level_id),
     tenant_admin boolean NOT NULL DEFAULT false,
     membership_status_id smallint NOT NULL DEFAULT 1 REFERENCES membership_statuses(membership_status_id),
     created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    disabled_at timestamptz NULL,
+    disabled_by_subject text NULL,
     PRIMARY KEY (tenant_id, identity_subject)
 );
+ALTER TABLE tenant_memberships ADD COLUMN IF NOT EXISTS email varchar(254) NULL;
+ALTER TABLE tenant_memberships ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+ALTER TABLE tenant_memberships ADD COLUMN IF NOT EXISTS disabled_at timestamptz NULL;
+ALTER TABLE tenant_memberships ADD COLUMN IF NOT EXISTS disabled_by_subject text NULL;
 CREATE INDEX IF NOT EXISTS ix_tenant_memberships_subject ON tenant_memberships(identity_subject);

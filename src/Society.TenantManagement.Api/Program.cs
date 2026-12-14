@@ -1,3 +1,5 @@
+using Society.TenantManagement.Api.Endpoints;
+using Society.TenantManagement.Infrastructure.Users;
 using System.Security.Claims;
 using Npgsql;
 
@@ -9,6 +11,7 @@ builder.Services.AddProblemDetails();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connectionString));
+builder.Services.AddTenantUserAdministration();
 builder.Services
     .AddAuthentication("Bearer")
     .AddJwtBearer("Bearer", options =>
@@ -175,18 +178,22 @@ app.MapPost("/api/v1/me/invitations/accept", async (ClaimsPrincipal user, Npgsql
     await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
     const string acceptSql = """
         WITH accepted AS (
-            UPDATE tenant_invitations i SET invitation_state = 2, accepted_at = now()
+            UPDATE tenant_invitations i SET invitation_state = 2, accepted_by_subject = @subject, accepted_at = now()
             FROM tenants t JOIN tenant_statuses ts USING (tenant_status_id)
             WHERE i.tenant_id = t.tenant_id AND ts.code <> 'disabled'
               AND i.invitation_state = 1 AND lower(i.email) = lower(@email)
-            RETURNING i.tenant_id, i.access_level_id, i.tenant_admin
+            RETURNING i.tenant_id, i.email, i.access_level_id, i.tenant_admin
         )
-        INSERT INTO tenant_memberships(tenant_id, identity_subject, access_level_id, tenant_admin)
-        SELECT tenant_id, @subject, access_level_id, tenant_admin FROM accepted
+        INSERT INTO tenant_memberships(tenant_id, identity_subject, email, access_level_id, tenant_admin)
+        SELECT tenant_id, @subject, email, access_level_id, tenant_admin FROM accepted
         ON CONFLICT (tenant_id, identity_subject) DO UPDATE
-            SET access_level_id = EXCLUDED.access_level_id,
+            SET email = EXCLUDED.email,
+                access_level_id = EXCLUDED.access_level_id,
                 tenant_admin = EXCLUDED.tenant_admin,
-                membership_status_id = 1
+                membership_status_id = (SELECT membership_status_id FROM membership_statuses WHERE code = 'active'),
+                disabled_at = NULL,
+                disabled_by_subject = NULL,
+                updated_at = now()
         RETURNING tenant_id
         """;
     var acceptedTenantIds = new List<Guid>();
@@ -223,6 +230,8 @@ app.MapGet("/api/v1/me/tenants/{tenantId:guid}/access", async (Guid tenantId, Ht
     if (!await reader.ReadAsync(cancellationToken)) return Results.Forbid();
     return Results.Ok(new TenantAccess(reader.GetString(0), reader.GetBoolean(1)));
 }).RequireAuthorization();
+
+app.MapTenantUserAdministrationEndpoints();
 
 var dataSource = app.Services.GetRequiredService<NpgsqlDataSource>();
 var schema = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "schema.sql"));

@@ -14,6 +14,7 @@ import { TenantApiService, TenantProfile } from '../core/tenant-api.service';
       @if (!loading() && !error()) {
         <div class="eyebrow">ORGANISATION PROFILE</div>
         <h1>{{ displayName || 'Complete your organisation profile' }}</h1>
+        @if (canManageUsers()) { <a class="users-link" [routerLink]="['/tenant', tenantId, 'users']">Manage users and invitations →</a> }
         <p>These details are stored in the Accounting database and are visible only to authorised members of this organisation.</p>
         @if (saved()) { <div class="notice">Profile saved.</div> }
         @if (saveError()) { <div class="notice error" role="alert">Profile could not be saved. Check required fields and try again.</div> }
@@ -43,12 +44,13 @@ import { TenantApiService, TenantProfile } from '../core/tenant-api.service';
     </section>
   `,
   styles: [`
-    :host{display:block}.tenant-content{width:min(100% - 40px,780px);margin:auto;padding:38px 0 55px}.back{display:inline-block;margin-bottom:28px;color:#32614f;font-size:12px;text-decoration:none}.eyebrow{color:#648475;font-size:9px;font-weight:800;letter-spacing:.16em}h1{margin:12px 0;color:#203b30;font-family:Georgia,serif;font-size:clamp(32px,4vw,44px);font-weight:400}p{color:#6f7e75;font-size:13px;line-height:1.7}.notice{margin:18px 0;padding:12px 15px;border:1px solid #d2e4d5;border-radius:8px;background:#f3faf3;color:#315c41;font-size:12px}.notice.error{border-color:#f0d3ce;background:#fff7f5;color:#8f4135}form{display:grid;gap:16px;margin-top:26px;padding:24px;border:1px solid #e5e9df;border-radius:12px;background:white}label{display:grid;gap:7px;color:#4b5e52;font-size:11px;font-weight:650}input,select{box-sizing:border-box;width:100%;min-height:40px;padding:9px 10px;border:1px solid #dce4dd;border-radius:6px;background:#fff;color:#24392e;font:inherit;font-weight:400}h2{margin:13px 0 0;color:#294638;font-family:Georgia,serif;font-size:20px;font-weight:400}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:13px}button{justify-self:start;padding:11px 20px;border:0;border-radius:6px;background:#286247;color:#fff;font-size:12px;font-weight:650;cursor:pointer}button:disabled{opacity:.6}
+    :host{display:block}.tenant-content{width:min(100% - 40px,780px);margin:auto;padding:38px 0 55px}.back{display:inline-block;margin-bottom:28px;color:#32614f;font-size:12px;text-decoration:none}.eyebrow{color:#648475;font-size:9px;font-weight:800;letter-spacing:.16em}h1{margin:12px 0;color:#203b30;font-family:Georgia,serif;font-size:clamp(32px,4vw,44px);font-weight:400}.users-link{display:inline-block;margin:2px 0 16px;color:#286247;font-size:12px;font-weight:650;text-decoration:none}p{color:#6f7e75;font-size:13px;line-height:1.7}.notice{margin:18px 0;padding:12px 15px;border:1px solid #d2e4d5;border-radius:8px;background:#f3faf3;color:#315c41;font-size:12px}.notice.error{border-color:#f0d3ce;background:#fff7f5;color:#8f4135}form{display:grid;gap:16px;margin-top:26px;padding:24px;border:1px solid #e5e9df;border-radius:12px;background:white}label{display:grid;gap:7px;color:#4b5e52;font-size:11px;font-weight:650}input,select{box-sizing:border-box;width:100%;min-height:40px;padding:9px 10px;border:1px solid #dce4dd;border-radius:6px;background:#fff;color:#24392e;font:inherit;font-weight:400}h2{margin:13px 0 0;color:#294638;font-family:Georgia,serif;font-size:20px;font-weight:400}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:13px}button{justify-self:start;padding:11px 20px;border:0;border-radius:6px;background:#286247;color:#fff;font-size:12px;font-weight:650;cursor:pointer}button:disabled{opacity:.6}
   `],
 })
 export class TenantProfileComponent implements OnInit {
   readonly loading = signal(true); readonly error = signal(false); readonly saving = signal(false); readonly saved = signal(false); readonly saveError = signal(false);
-  private tenantId = '';
+  readonly canManageUsers = signal(false);
+  readonly tenantId: string;
   displayName = ''; entityType: 'trust' | 'society' = 'society';
   registrationType = ''; registrationNumber = ''; registeringAuthority = ''; registrationDate = '';
   addressLine1 = ''; addressLine2 = ''; city = ''; state = 'Maharashtra'; postalCode = '';
@@ -59,6 +61,7 @@ export class TenantProfileComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    this.api.getTenantAccess(this.tenantId).subscribe({ next: (access) => this.canManageUsers.set(access.isTenantAdmin), error: () => this.canManageUsers.set(false) });
     this.api.getProfile(this.tenantId).subscribe({
       next: (profile) => { this.loadProfile(profile); this.loading.set(false); },
       error: (error: { status?: number }) => {

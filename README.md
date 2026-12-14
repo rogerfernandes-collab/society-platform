@@ -4,7 +4,7 @@ Cloud-based SaaS accounting platform for trusts/societies in India. Each trust/s
 
 ## Project status
 
-Phase 1A is underway. Product Admin tenant provisioning, invitation acceptance, active tenant membership lookup, and the first Accounting profile API/UI slice are scaffolded. The Accounting API checks membership with Tenant Management before accessing its separate database and applies tenant-keyed PostgreSQL RLS to profile records. Invitation delivery and outbox-driven tenant provisioning are still pending. See the [documentation index](docs/README.md), [Phase 1 readiness review](docs/product/phase-1-readiness-review.md), and [initial product vision](docs/product/vision.md).
+Phase 1A is underway. Product Admin provisioning, manual tenant invitations, membership/access administration, tenant selection, and the first Accounting profile API/UI slice are scaffolded. The Accounting API checks membership with Tenant Management before accessing its separate database and applies tenant-keyed PostgreSQL RLS to profile records. Email invitation delivery and outbox-driven tenant provisioning are still pending. See the [documentation index](docs/README.md), [Tenant Management API](docs/architecture/tenant-management-api-v1.md), [Phase 1 readiness review](docs/product/phase-1-readiness-review.md), and [initial product vision](docs/product/vision.md).
 
 ## Current working direction
 
@@ -56,7 +56,7 @@ npm ci
 npm start
 ```
 
-Open http://localhost:4200 (or http://localhost:4300 when port 4200 is occupied) and sign in as `product-admin`. Do not use `local-admin` here: that username is only for the Keycloak Admin Console. The Product Admin password is the `KEYCLOAK_DEV_PRODUCT_ADMIN_PASSWORD` value in `.env`. The development API explorer is at http://localhost:5108/swagger. The Accounting API's explorer is at http://localhost:5100/swagger. Tenant Admins can check and accept invitations, select an organisation, and create/update its profile. Invitation email delivery and the provisioning outbox worker are not implemented yet.
+Open http://localhost:4200 (or http://localhost:4300 when port 4200 is occupied) and sign in as `product-admin`. Do not use `local-admin` here: that username is only for the Keycloak Admin Console. The Product Admin password is the `KEYCLOAK_DEV_PRODUCT_ADMIN_PASSWORD` value in `.env`. The development API explorer is at http://localhost:5108/swagger. The Accounting API's explorer is at http://localhost:5100/swagger. Tenant Admins can manage memberships/invitations, select an organisation, and create/update its profile. Local invitations are recorded without sending email; the invitee's Keycloak account must be provisioned separately. The provisioning outbox worker is also not implemented yet.
 
 Keycloak runs in development mode and is bound to localhost only. Do not use its local realm export, credentials, or Compose configuration in production. See [Decision 0012](docs/decisions/0012-keycloak-identity-provider.md) for details and production work still required.
 
