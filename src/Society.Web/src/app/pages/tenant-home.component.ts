@@ -15,7 +15,10 @@ import { TenantApiService, TenantMembership } from '../core/tenant-api.service';
       @if (loading()) { <p>Loading your organisations…</p> }
       @if (error()) { <div class="status-card"><strong>Organisations could not be loaded.</strong><span>Check your connection and retry.</span><button mat-button type="button" (click)="load()">Retry</button></div> }
       @if (!loading() && !error() && memberships().length === 0) {
-        <div class="status-card"><strong>No active organisation access found.</strong><span>If you were invited, accept the invitation using the verified email on your account.</span><button mat-flat-button type="button" (click)="acceptInvitations()" [disabled]="accepting()">{{ accepting() ? 'Checking invitations…' : 'Check for invitations' }}</button></div>
+        <div class="status-card"><strong>No active organisation access found.</strong><span>If you were invited, accept the invitation using the verified email on your account.</span></div>
+      }
+      @if (!loading() && !error()) {
+        <button mat-button type="button" (click)="acceptInvitations()" [disabled]="accepting()">{{ accepting() ? 'Checking invitations…' : 'Check for invitations' }}</button>
       }
       @if (acceptError()) { <p role="alert">Invitation acceptance failed. Verify your email in your sign-in account and try again.</p> }
       <div class="organisation-list">

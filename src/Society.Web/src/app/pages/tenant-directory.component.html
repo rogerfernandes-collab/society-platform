@@ -16,6 +16,7 @@
     <span class="preview-pill">EARLY ACCESS</span>
   </div>
 
+  <app-onboarding-link></app-onboarding-link>
   <div class="section-title-row">
     <div><h2>Tenants</h2><span class="record-count">{{ tenants().length }} records</span></div>
     <a class="text-link" routerLink="/admin/tenants/new">Provision a workspace <span>→</span></a>
@@ -43,6 +44,9 @@
       <button type="button" (click)="retry()">Retry</button>
     </div>
   }
+  @if (actionError()) {
+    <div class="connection-notice" role="alert">The tenant action could not be completed. Refresh and try again.</div>
+  }
 
   @if (loading()) {
     <div class="loading-row"><span class="spinner"></span> Loading tenant directory…</div>
@@ -55,8 +59,18 @@
             <tr>
               <td><span class="tenant-avatar">{{ tenant.name.slice(0, 1).toUpperCase() }}</span><strong>{{ tenant.name }}</strong></td>
               <td><span class="entity-tag">{{ tenant.entityType === 'trust' ? 'Trust' : 'Society' }}</span></td>
-              <td><span class="status" [class.active]="tenant.status === 'active'" [class.pending]="tenant.status === 'pending'" [class.disabled]="tenant.status === 'disabled'">{{ tenant.status }}</span></td>
-              <td><button class="row-action" type="button" aria-label="Tenant actions">•••</button></td>
+              <td><span class="status" [class.active]="tenant.status === 'active'" [class.pending]="tenant.status === 'pending'" [class.disabled]="tenant.status === 'disabled'">{{ tenant.status }}</span>
+                <small>Provisioning: {{ tenant.provisioningState ?? 'pending' }}</small></td>
+              <td>
+                @if (tenant.status === 'disabled') {
+                  <button class="row-action" type="button" [disabled]="!!actionPending()" (click)="changeLifecycle(tenant, 'reactivate')">Reactivate</button>
+                } @else {
+                  <button class="row-action" type="button" [disabled]="!!actionPending()" (click)="changeLifecycle(tenant, 'disable')">Disable</button>
+                  @if (tenant.provisioningState === 'failed') {
+                    <button class="row-action" type="button" [disabled]="!!actionPending()" (click)="changeLifecycle(tenant, 'retry-provisioning')">Retry setup</button>
+                  }
+                }
+              </td>
             </tr>
           }
         </tbody>

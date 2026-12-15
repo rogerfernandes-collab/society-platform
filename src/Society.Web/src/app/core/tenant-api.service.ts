@@ -9,6 +9,7 @@ export interface TenantSummary {
   name: string;
   entityType: TenantEntityType;
   status: 'pending' | 'active' | 'disabled';
+  provisioningState?: 'pending' | 'complete' | 'failed';
 }
 
 export interface CreateTenantRequest {
@@ -78,6 +79,10 @@ export class TenantApiService {
 
   createTenant(request: CreateTenantRequest) {
     return this.http.post<TenantSummary>(`${this.config.config()?.apiBaseUrl}/api/v1/admin/tenants`, request);
+  }
+
+  changeTenantLifecycle(tenantId: string, action: 'disable' | 'reactivate' | 'retry-provisioning') {
+    return this.http.post<void>(`${this.config.config()?.apiBaseUrl}/api/v1/admin/tenants/${tenantId}/${action}`, {});
   }
 
   listMyTenants() {

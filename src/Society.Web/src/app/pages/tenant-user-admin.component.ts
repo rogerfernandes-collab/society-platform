@@ -1,3 +1,4 @@
+import { OnboardingLinkComponent } from './onboarding-link.component';
 import { Component, OnInit, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -6,7 +7,7 @@ import { TenantApiService, TenantInvitation, TenantUser } from '../core/tenant-a
 
 @Component({
   selector: 'app-tenant-user-admin',
-  imports: [FormsModule, RouterLink],
+  imports: [OnboardingLinkComponent, FormsModule, RouterLink],
   template: `
     <section class="page">
       <a class="back" [routerLink]="['/tenant', tenantId, 'profile']">← Organisation profile</a>
@@ -18,6 +19,7 @@ import { TenantApiService, TenantInvitation, TenantUser } from '../core/tenant-a
         <div><h2>Create a local invitation</h2><p>The invitation is saved here; the system does not send an email. Provision the user's Keycloak account separately and share the invited email address through your existing channel.</p></div>
         @if (notice()) { <div class="notice" role="status">{{ notice() }}</div> }
         @if (actionError()) { <div class="error" role="alert">{{ actionError() }}</div> }
+        <app-onboarding-link></app-onboarding-link>
         <form class="invite-form" (ngSubmit)="invite()">
           <label>Email address<input name="inviteEmail" type="email" [(ngModel)]="email" required maxlength="254" autocomplete="email"></label>
           <label>Accounting access<select name="inviteAccess" [(ngModel)]="accessLevel"><option value="read-only">Read-only</option><option value="write">Write</option></select></label>

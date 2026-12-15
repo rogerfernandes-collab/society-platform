@@ -109,7 +109,7 @@ export class AuthService {
   private isSafeReturnPath(value: string): boolean {
     try {
       const target = new URL(value, window.location.origin);
-      const allowedPath = ['/admin', '/tenant', '/workspace'].some(
+      const allowedPath = ['/admin', '/tenant', '/workspace', '/onboarding'].some(
         (prefix) => target.pathname === prefix || target.pathname.startsWith(`${prefix}/`),
       );
       return target.origin === window.location.origin && allowedPath;

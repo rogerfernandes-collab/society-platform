@@ -36,7 +36,8 @@ code { color: #718078; font-size: 9px; }
 .status.active { color: #2e734e; background: #e8f4eb; }.status.active::before { background: #47a169; }
 .status.pending { color: #8b6823; background: #fbf3df; }.status.pending::before { background: #d5a637; }
 .status.disabled { color: #89645f; background: #f6edeb; }.status.disabled::before { background: #bd7c70; }
-.row-action { border: 0; color: #708078; background: none; cursor: pointer; letter-spacing: 2px; }
+.row-action { margin-right: 8px; padding: 6px; border: 0; color: #28614e; background: none; cursor: pointer; font: inherit; font-weight: 650; }
+td small { display: block; margin-top: 4px; color: #718078; }
 .connection-notice { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 0 0 14px; padding: 13px 15px; border: 1px solid #f0dfb9; border-radius: 8px; color: #775c27; background: #fffaf0; }
 .connection-notice div { display: grid; gap: 4px; font-size: 10px; }.connection-notice strong { font-size: 11px; }.connection-notice button { border: 0; color: #76581e; background: transparent; cursor: pointer; font-size: 10px; font-weight: 700; }
 .loading-row { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 180px; border: 1px solid #e8ece8; border-radius: 0 0 9px 9px; color: #77857d; background: white; font-size: 11px; }

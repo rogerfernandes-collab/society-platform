@@ -19,10 +19,11 @@ import { TenantApiService, TenantProfile } from '../core/tenant-api.service';
         @if (saved()) { <div class="notice">Profile saved.</div> }
         @if (saveError()) { <div class="notice error" role="alert">Profile could not be saved. Check required fields and try again.</div> }
         <form (ngSubmit)="save()">
+          <fieldset [disabled]="!canManageUsers()">
           <label>Organisation name<input name="displayName" [(ngModel)]="displayName" required maxlength="160"></label>
           <label>Organisation type<select name="entityType" [(ngModel)]="entityType"><option value="trust">Trust</option><option value="society">Society</option></select></label>
           <h2>Registration</h2>
-          <label>Registration category<select name="registrationType" [(ngModel)]="registrationType"><option value="">Select if registered</option><option value="maharashtra-society">Maharashtra Society</option><option value="maharashtra-public-trust">Maharashtra Public Trust</option><option value="maharashtra-private-trust">Maharashtra Private Trust</option></select></label>
+          <label>Registration category<select name="registrationType" [(ngModel)]="registrationType" required><option value="">Select registration type</option><option value="maharashtra-society">Maharashtra Society</option><option value="maharashtra-public-trust">Maharashtra Public Trust</option><option value="maharashtra-private-trust">Maharashtra Private Trust</option></select></label>
           <div class="grid">
             <label>Registration number<input name="registrationNumber" [(ngModel)]="registrationNumber" maxlength="100" [required]="!!registrationType"></label>
             <label>Registering authority<input name="registeringAuthority" [(ngModel)]="registeringAuthority" maxlength="160" [required]="!!registrationType"></label>
@@ -38,13 +39,15 @@ import { TenantApiService, TenantProfile } from '../core/tenant-api.service';
           <div class="grid">
             <label>Contact name<input name="contactName" [(ngModel)]="contactName"></label><label>Email<input name="contactEmail" type="email" [(ngModel)]="contactEmail"></label><label>Phone<input name="contactPhone" [(ngModel)]="contactPhone"></label>
           </div>
-          <button type="submit" [disabled]="saving()">{{ saving() ? 'Saving…' : 'Save profile' }}</button>
+          @if (canManageUsers()) { <button type="submit" [disabled]="saving()">{{ saving() ? 'Saving…' : 'Save profile' }}</button> }
+          </fieldset>
         </form>
       }
     </section>
   `,
   styles: [`
     :host{display:block}.tenant-content{width:min(100% - 40px,780px);margin:auto;padding:38px 0 55px}.back{display:inline-block;margin-bottom:28px;color:#32614f;font-size:12px;text-decoration:none}.eyebrow{color:#648475;font-size:9px;font-weight:800;letter-spacing:.16em}h1{margin:12px 0;color:#203b30;font-family:Georgia,serif;font-size:clamp(32px,4vw,44px);font-weight:400}.users-link{display:inline-block;margin:2px 0 16px;color:#286247;font-size:12px;font-weight:650;text-decoration:none}p{color:#6f7e75;font-size:13px;line-height:1.7}.notice{margin:18px 0;padding:12px 15px;border:1px solid #d2e4d5;border-radius:8px;background:#f3faf3;color:#315c41;font-size:12px}.notice.error{border-color:#f0d3ce;background:#fff7f5;color:#8f4135}form{display:grid;gap:16px;margin-top:26px;padding:24px;border:1px solid #e5e9df;border-radius:12px;background:white}label{display:grid;gap:7px;color:#4b5e52;font-size:11px;font-weight:650}input,select{box-sizing:border-box;width:100%;min-height:40px;padding:9px 10px;border:1px solid #dce4dd;border-radius:6px;background:#fff;color:#24392e;font:inherit;font-weight:400}h2{margin:13px 0 0;color:#294638;font-family:Georgia,serif;font-size:20px;font-weight:400}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:13px}button{justify-self:start;padding:11px 20px;border:0;border-radius:6px;background:#286247;color:#fff;font-size:12px;font-weight:650;cursor:pointer}button:disabled{opacity:.6}
+    fieldset{display:grid;gap:16px;min-width:0;margin:0;padding:0;border:0}
   `],
 })
 export class TenantProfileComponent implements OnInit {
@@ -72,7 +75,9 @@ export class TenantProfileComponent implements OnInit {
   }
 
   save(): void {
-    if (!this.displayName.trim()) return;
+    if (!this.displayName.trim() || !this.registrationType || !this.registrationNumber.trim() || !this.registeringAuthority.trim() || !this.registrationDate) {
+      this.saveError.set(true); return;
+    }
     this.saving.set(true); this.saved.set(false); this.saveError.set(false);
     const addresses = this.addressLine1.trim() ? [{ addressKind: 'registered', addressLine1: this.addressLine1, addressLine2: this.addressLine2 || null, city: this.city, state: this.state, postalCode: this.postalCode, country: 'India' }] : [];
     const contacts = this.contactName.trim() ? [{ contactKind: 'primary', name: this.contactName, email: this.contactEmail || null, phone: this.contactPhone || null }] : [];

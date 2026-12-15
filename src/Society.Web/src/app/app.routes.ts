@@ -1,6 +1,7 @@
 import { Routes } from '@angular/router';
 import { loginGuard, productAdminGuard, tenantWorkspaceGuard, workspaceGuard } from './core/auth.guards';
 export const routes: Routes = [
+  { path: 'onboarding', loadComponent: () => import('./pages/onboarding.component').then((m) => m.OnboardingComponent) },
   { path: '', pathMatch: 'full', redirectTo: 'workspace' },
   { path: 'login', loadComponent: () => import('./pages/login-page.component').then((m) => m.LoginPageComponent), canActivate: [loginGuard] },
   { path: 'workspace', canActivate: [workspaceGuard], loadComponent: () => import('./pages/status-page.component').then((m) => m.StatusPageComponent) },
