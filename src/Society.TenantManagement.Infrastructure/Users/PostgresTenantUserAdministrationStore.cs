@@ -31,9 +31,11 @@ internal sealed class PostgresTenantUserAdministrationStore(NpgsqlDataSource dat
 
     public async Task<IReadOnlyList<TenantUserSummary>> ListUsersAsync(Guid tenantId, CancellationToken ct)
     {
-        const string sql = """SELECT m.identity_subject, m.email, al.code, m.tenant_admin, ms.code, m.created_at, m.updated_at, m.disabled_at
+        const string sql = """
+            SELECT m.identity_subject, m.email, al.code, m.tenant_admin, ms.code, m.created_at, m.updated_at, m.disabled_at
             FROM tenant_memberships m JOIN tenant_access_levels al USING (access_level_id) JOIN membership_statuses ms USING (membership_status_id)
-            WHERE m.tenant_id = @tenant_id ORDER BY ms.grants_access DESC, lower(coalesce(m.email, m.identity_subject))""";
+            WHERE m.tenant_id = @tenant_id ORDER BY ms.grants_access DESC, lower(coalesce(m.email, m.identity_subject))
+            """;
         await using var command = dataSource.CreateCommand(sql); command.Parameters.AddWithValue("tenant_id", tenantId);
         await using var reader = await command.ExecuteReaderAsync(ct); var rows = new List<TenantUserSummary>();
         while (await reader.ReadAsync(ct)) rows.Add(new(reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.GetString(2), reader.GetBoolean(3), reader.GetString(4), reader.GetFieldValue<DateTimeOffset>(5), reader.GetFieldValue<DateTimeOffset>(6), reader.IsDBNull(7) ? null : reader.GetFieldValue<DateTimeOffset>(7)));
@@ -42,9 +44,11 @@ internal sealed class PostgresTenantUserAdministrationStore(NpgsqlDataSource dat
 
     public async Task<IReadOnlyList<TenantInvitationSummary>> ListInvitationsAsync(Guid tenantId, CancellationToken ct)
     {
-        const string sql = """SELECT i.invitation_id, i.email, al.code, i.tenant_admin, st.code, i.created_at, i.accepted_at
+        const string sql = """
+            SELECT i.invitation_id, i.email, al.code, i.tenant_admin, st.code, i.created_at, i.accepted_at
             FROM tenant_invitations i JOIN tenant_access_levels al USING (access_level_id) JOIN invitation_statuses st ON st.invitation_status_id = i.invitation_state
-            WHERE i.tenant_id = @tenant_id ORDER BY i.created_at DESC LIMIT 100""";
+            WHERE i.tenant_id = @tenant_id ORDER BY i.created_at DESC LIMIT 100
+            """;
         await using var command = dataSource.CreateCommand(sql); command.Parameters.AddWithValue("tenant_id", tenantId);
         await using var reader = await command.ExecuteReaderAsync(ct); var rows = new List<TenantInvitationSummary>();
         while (await reader.ReadAsync(ct)) rows.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetBoolean(3), reader.GetString(4), reader.GetFieldValue<DateTimeOffset>(5), reader.IsDBNull(6) ? null : reader.GetFieldValue<DateTimeOffset>(6)));
@@ -58,9 +62,11 @@ internal sealed class PostgresTenantUserAdministrationStore(NpgsqlDataSource dat
         await using (var exists = new NpgsqlCommand("SELECT EXISTS (SELECT 1 FROM tenant_memberships m JOIN membership_statuses ms USING (membership_status_id) WHERE m.tenant_id=@tenant_id AND lower(m.email)=@email AND ms.grants_access)", c, tx))
         { exists.Parameters.AddWithValue("tenant_id", tenantId); exists.Parameters.AddWithValue("email", input.Email!); if ((bool)(await exists.ExecuteScalarAsync(ct) ?? false)) return OperationResult.Fail("active_member"); }
         var id = Guid.NewGuid();
-        await using (var cmd = new NpgsqlCommand("""INSERT INTO tenant_invitations(invitation_id,tenant_id,email,access_level_id,tenant_admin,invitation_state,created_by_subject)
+        await using (var cmd = new NpgsqlCommand("""
+            INSERT INTO tenant_invitations(invitation_id,tenant_id,email,access_level_id,tenant_admin,invitation_state,created_by_subject)
             SELECT @id,@tenant_id,@email,al.access_level_id,@admin,st.invitation_status_id,@actor FROM tenant_access_levels al CROSS JOIN invitation_statuses st
-            WHERE al.code=@access AND st.code='pending' AND EXISTS(SELECT 1 FROM tenants t JOIN tenant_statuses ts USING(tenant_status_id) WHERE t.tenant_id=@tenant_id AND ts.code<>'disabled') ON CONFLICT DO NOTHING""", c, tx))
+            WHERE al.code=@access AND st.code='pending' AND EXISTS(SELECT 1 FROM tenants t JOIN tenant_statuses ts USING(tenant_status_id) WHERE t.tenant_id=@tenant_id AND ts.code<>'disabled') ON CONFLICT DO NOTHING
+            """, c, tx))
         { cmd.Parameters.AddWithValue("id", id); cmd.Parameters.AddWithValue("tenant_id", tenantId); cmd.Parameters.AddWithValue("email", input.Email!); cmd.Parameters.AddWithValue("admin", input.IsTenantAdmin); cmd.Parameters.AddWithValue("actor", actor); cmd.Parameters.AddWithValue("access", input.AccessLevel!); if (await cmd.ExecuteNonQueryAsync(ct) == 0) return OperationResult.Fail("duplicate_invitation"); }
         await tx.CommitAsync(ct); return OperationResult.Ok(new TenantInvitationSummary(id, input.Email!, input.AccessLevel!, input.IsTenantAdmin, "pending", DateTimeOffset.UtcNow, null));
     }

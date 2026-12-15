@@ -85,6 +85,10 @@ CREATE TABLE IF NOT EXISTS provisioning_outbox (
 );
 CREATE INDEX IF NOT EXISTS ix_provisioning_outbox_pending
     ON provisioning_outbox(created_at) WHERE dispatched_at IS NULL;
+ALTER TABLE provisioning_outbox ADD COLUMN IF NOT EXISTS attempts integer NOT NULL DEFAULT 0;
+ALTER TABLE provisioning_outbox ADD COLUMN IF NOT EXISTS next_attempt_at timestamptz NOT NULL DEFAULT now();
+ALTER TABLE provisioning_outbox ADD COLUMN IF NOT EXISTS last_error text NULL;
+ALTER TABLE provisioning_outbox ADD COLUMN IF NOT EXISTS published_at timestamptz NULL;
 
 CREATE TABLE IF NOT EXISTS tenant_invitations (
     invitation_id uuid PRIMARY KEY,

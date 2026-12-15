@@ -16,6 +16,18 @@
   },
   "clients": [
     {
+      "clientId": "society-provisioner",
+      "name": "Local tenant provisioning service",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "local-provisioner-only",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "defaultClientScopes": ["basic", "society-api-audience"]
+    },
+    {
       "clientId": "society-web",
       "name": "Society Platform Angular SPA",
       "enabled": true,

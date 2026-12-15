@@ -1,6 +1,24 @@
 name: society-platform-local
 
 services:
+  rabbitmq:
+    image: rabbitmq:4-management
+    container_name: society-platform-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: society_local
+      RABBITMQ_DEFAULT_PASS: local-broker-only
+    ports:
+      - "127.0.0.1:5673:5672"
+      - "127.0.0.1:15673:15672"
+    volumes:
+      - society-rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.2
     container_name: society-platform-keycloak
@@ -36,5 +54,6 @@ services:
       retries: 10
 
 volumes:
+  society-rabbitmq-data:
   society-postgres-data:
   society-keycloak-data:
