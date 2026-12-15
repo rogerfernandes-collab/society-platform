@@ -1,11 +1,15 @@
 using Npgsql;
 using Society.Api.Endpoints;
+using Society.Application.Profiles;
+using Society.Infrastructure.Profiles;
 
 var builder = WebApplication.CreateBuilder(args);
 var connectionString = builder.Configuration.GetConnectionString("Accounting")
     ?? throw new InvalidOperationException("Accounting connection string is required.");
 builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connectionString));
-builder.Services.AddHttpClient("tenant-management", client =>
+builder.Services.AddScoped<ITenantProfileStore, PostgresTenantProfileStore>();
+builder.Services.AddScoped<TenantProfileService>();
+builder.Services.AddHttpClient<ITenantAccessVerifier, HttpTenantAccessVerifier>(client =>
     client.BaseAddress = new Uri(builder.Configuration["TenantManagement:BaseUrl"] ?? "http://localhost:5110/"));
 builder.Services.AddProblemDetails();
 builder.Services.AddEndpointsApiExplorer();
