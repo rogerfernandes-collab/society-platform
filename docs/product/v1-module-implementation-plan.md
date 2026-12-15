@@ -1,13 +1,14 @@
 # V1 module implementation plan
 
-**Status:** Proposed build plan based on current product decisions. Start with tenant provisioning and accounting setup; do not begin with AI or reporting.
+**Status:** Increment 1A is implemented for local verification. Accounting setup is next.
 
-## Current implementation checkpoint (2026-12-13)
+## Current implementation checkpoint (2026-12-15)
 
 - Angular Product Admin sign-in boundary, tenant directory, and create form are implemented.
 - Local Keycloak realm, YARP gateway, and Tenant Management API now exist as separate deployables. The API validates OIDC bearer tokens and checks Product Admin subjects against its Control Plane database.
 - Tenant create/list is persisted in the Control Plane. Creation records the initial Write + Tenant Admin invitation and an Accounting-provisioning outbox message in the same transaction.
-- Not complete: email delivery and invitation acceptance, Tenant Management user/membership APIs, Accounting provisioning consumer/reconciliation, disable/reactivate workflow, tenant profile API/UI, and production migrations/credentials.
+- Tenant invitation acceptance, membership administration, the Accounting provisioning worker, disable/reactivate controls, and the core profile API/UI are implemented. The local smoke script exercises provisioning, profile edits, lifecycle access checks, and retry safety.
+- Email delivery and invitation expiry, production migrations/credentials, and production deployment remain follow-up work.
 
 See the [Phase 1A API contract and implementation boundary](../architecture/tenant-management-api-v1.md).
 
@@ -29,7 +30,7 @@ Suggested backend modules:
 
 ## Implementation increments
 
-### Increment 1A — Product Admin provisioning and core tenant profile (start here)
+### Increment 1A — Product Admin provisioning and core tenant profile
 
 - Create a pending Trust/Society record in Control Plane with its canonical UUID, provision its matching Accounting tenant root with the same UUID, then activate and invite the initial Tenant Admin. Provisioning must be retryable and reconciled if either DB step fails.
 - Tenant Admin completes core organization profile and descriptive registration details. Governance profile records are a separate Phase 1B pending agreement on fields and rules.

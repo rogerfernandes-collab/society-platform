@@ -2,7 +2,7 @@
 
 **Status:** V1 logical model for review; not a migration schema. This document shows two independent PostgreSQL databases. The diagrams intentionally contain no cross-database foreign keys.
 
-> **Implementation note (Phase 1A):** The logical diagrams below include planned tables. The current Tenant Management API implements Product Admin tenant provisioning, invitations, and subject-keyed memberships; the Accounting API implements tenant roots and the core profile/address/contact/registration tables shown in [its profile schema](../../src/Society.Api/accounting-schema.sql). Identity lifecycle automation, invitation delivery, and outbox consumption remain follow-up work.
+> **Implementation note (Phase 1A):** The logical diagrams below include planned tables. Tenant Management implements Product Admin lifecycle controls, outbox processing, invitations, and subject-keyed memberships. Accounting implements tenant roots and the core profile/address/contact/registration tables shown in [its profile schema](../../src/Society.Api/accounting-schema.sql). Email invitation delivery remains follow-up work.
 
 ## Phase 1A Tenant Management schema
 
@@ -105,7 +105,7 @@ erDiagram
     }
 ~~~
 
-Tenant creation inserts a pending tenant, initial Write + Tenant Admin invitation record, and Accounting-provisioning outbox message in one Control Plane transaction. Tenant Admins can create additional local invitation records, change member access, and deactivate or reactivate memberships; invitation email is not sent. The outbox is not consumed yet, so Accounting provisioning is still deferred until profile setup.
+Tenant creation inserts a pending tenant, initial Write + Tenant Admin invitation record, and Accounting-provisioning outbox message in one Control Plane transaction. The worker provisions the Accounting root and initial profile with the same UUID, then marks the tenant active. Tenant Admins can create additional local invitation records, change member access, and deactivate or reactivate memberships. Invitation email is not sent.
 
 ## Boundary and cross-database integrity
 
