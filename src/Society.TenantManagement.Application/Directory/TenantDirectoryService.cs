@@ -13,7 +13,7 @@ public interface ITenantDirectoryStore
     Task<IReadOnlyList<TenantSummary>> ListAsync(CancellationToken ct);
     Task<TenantSummary> CreateAsync(string name, string entityType, string email, string actor, CancellationToken ct);
     Task<IReadOnlyList<TenantMembershipSummary>> ListMembershipsAsync(string subject, CancellationToken ct);
-    Task<IReadOnlyList<Guid>> AcceptInvitationsAsync(string subject, string verifiedEmail, CancellationToken ct);
+    Task<IReadOnlyList<Guid>> AcceptInvitationsAsync(string subject, string? verifiedEmail, CancellationToken ct);
     Task<TenantAccess?> GetAccessAsync(Guid tenantId, string subject, CancellationToken ct);
 }
 
@@ -41,7 +41,7 @@ public sealed class TenantDirectoryService(ITenantDirectoryStore store, IProduct
     public Task<IReadOnlyList<TenantMembershipSummary>> ListMembershipsAsync(string subject, CancellationToken ct) =>
         store.ListMembershipsAsync(subject, ct);
 
-    public Task<IReadOnlyList<Guid>> AcceptInvitationsAsync(string subject, string verifiedEmail, CancellationToken ct) =>
+    public Task<IReadOnlyList<Guid>> AcceptInvitationsAsync(string subject, string? verifiedEmail, CancellationToken ct) =>
         store.AcceptInvitationsAsync(subject, verifiedEmail, ct);
 
     public Task<TenantAccess?> GetAccessAsync(Guid tenantId, string subject, CancellationToken ct) =>

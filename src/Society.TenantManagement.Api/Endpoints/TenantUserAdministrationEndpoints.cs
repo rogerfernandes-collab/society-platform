@@ -56,6 +56,7 @@ public static class TenantUserAdministrationEndpoints
         result.Succeeded ? success(result.Value) : result.Error switch
         {
             "forbidden" => Results.Forbid(),
+            "invalid_identity" => Results.ValidationProblem(new Dictionary<string, string[]> { ["identity"] = ["Provide first name, last name and a temporary password of 16–128 characters."] }),
             "invalid_invitation" => Results.ValidationProblem(new Dictionary<string, string[]> { ["invitation"] = ["Provide a valid email and access level of read-only or write."] }),
             "invalid_access_level" => Results.ValidationProblem(new Dictionary<string, string[]> { ["accessLevel"] = ["Choose read-only or write."] }),
             "active_member" => Results.Conflict(new { message = "This email already has active access to the organisation." }),

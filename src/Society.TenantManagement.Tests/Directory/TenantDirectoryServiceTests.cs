@@ -59,7 +59,7 @@ public sealed class TenantDirectoryServiceTests
         public Task<TenantSummary> CreateAsync(string name, string entityType, string email, string actor, CancellationToken ct)
         { Created = true; Email = email; return Task.FromResult(new TenantSummary(Guid.NewGuid(), name, entityType, "pending", "pending")); }
         public Task<IReadOnlyList<TenantMembershipSummary>> ListMembershipsAsync(string subject, CancellationToken ct) => Task.FromResult<IReadOnlyList<TenantMembershipSummary>>([]);
-        public Task<IReadOnlyList<Guid>> AcceptInvitationsAsync(string subject, string verifiedEmail, CancellationToken ct) => Task.FromResult<IReadOnlyList<Guid>>([]);
+        public Task<IReadOnlyList<Guid>> AcceptInvitationsAsync(string subject, string? verifiedEmail, CancellationToken ct) => Task.FromResult<IReadOnlyList<Guid>>([]);
         public Task<TenantAccess?> GetAccessAsync(Guid tenantId, string subject, CancellationToken ct) => Task.FromResult<TenantAccess?>(null);
     }
 }

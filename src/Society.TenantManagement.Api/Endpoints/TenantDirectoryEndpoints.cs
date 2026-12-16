@@ -45,8 +45,8 @@ public static class TenantDirectoryEndpoints
         {
             var subject = Subject(user); if (subject is null) return Results.Unauthorized();
             var email = user.FindFirstValue("email")?.Trim();
-            if (!bool.TryParse(user.FindFirstValue("email_verified"), out var verified) || !verified || string.IsNullOrWhiteSpace(email))
-                return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "A verified email address is required to accept an invitation.");
+            var verified = bool.TryParse(user.FindFirstValue("email_verified"), out var isVerified) && isVerified;
+            if (!verified) email = null;
             return Results.Ok(new { acceptedTenantIds = await service.AcceptInvitationsAsync(subject, email, ct) });
         }).RequireAuthorization();
 

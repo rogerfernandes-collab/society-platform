@@ -6,7 +6,7 @@
 
 ## Context
 
-The application needs OAuth 2.0 / OpenID Connect sign-in for Product Admins and tenant users. Local development needs a repeatable provider, and production is planned for Azure in India. Passwords must not be stored in the application databases. Product Admin MFA is not required for V1; the first Product Admin uses a temporary password and must change it at first sign-in.
+The application needs OAuth 2.0 / OpenID Connect sign-in for Product Admins and tenant users. Local development needs a repeatable provider, and production is planned for Azure in India. Keycloak stores credentials. Regular-user provisioning temporarily stores an encrypted initial password in the outbox until provisioning completes or fails. Product Admin MFA is not required for V1; the first Product Admin uses a temporary password and must change it at first sign-in.
 
 ## Decision
 

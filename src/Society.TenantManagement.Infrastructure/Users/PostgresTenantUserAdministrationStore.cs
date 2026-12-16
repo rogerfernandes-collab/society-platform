@@ -1,3 +1,5 @@
+using Society.TenantManagement.Infrastructure.Identity;
+using Society.TenantManagement.Infrastructure.Provisioning;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Society.TenantManagement.Application.Users;
@@ -9,13 +11,15 @@ public static class TenantUserAdministrationServiceCollectionExtensions
 {
     public static IServiceCollection AddTenantUserAdministration(this IServiceCollection services)
     {
+        services.AddSingleton<InitialPasswordProtector>();
+        services.AddHostedService<IdentityProvisioningPublisher>();
         services.AddScoped<ITenantUserAdministrationStore, PostgresTenantUserAdministrationStore>();
         services.AddScoped<TenantUserAdministrationService>();
         return services;
     }
 }
 
-internal sealed class PostgresTenantUserAdministrationStore(NpgsqlDataSource dataSource) : ITenantUserAdministrationStore
+internal sealed class PostgresTenantUserAdministrationStore(NpgsqlDataSource dataSource, InitialPasswordProtector protector) : ITenantUserAdministrationStore
 {
     public async Task<bool> IsTenantAdminAsync(Guid tenantId, string subject, CancellationToken ct)
     {
@@ -45,13 +49,14 @@ internal sealed class PostgresTenantUserAdministrationStore(NpgsqlDataSource dat
     public async Task<IReadOnlyList<TenantInvitationSummary>> ListInvitationsAsync(Guid tenantId, CancellationToken ct)
     {
         const string sql = """
-            SELECT i.invitation_id, i.email, al.code, i.tenant_admin, st.code, i.created_at, i.accepted_at
-            FROM tenant_invitations i JOIN tenant_access_levels al USING (access_level_id) JOIN invitation_statuses st ON st.invitation_status_id = i.invitation_state
+            SELECT i.invitation_id, i.email, al.code, i.tenant_admin, st.code, i.created_at, i.accepted_at,
+                   CASE WHEN j.completed_at IS NOT NULL AND j.identity_created THEN 'ready-new' WHEN j.completed_at IS NOT NULL THEN 'ready-existing' WHEN j.failed_at IS NOT NULL THEN 'failed' WHEN j.invitation_id IS NOT NULL THEN 'pending' END
+            FROM tenant_invitations i LEFT JOIN identity_provisioning_outbox j USING(invitation_id) JOIN tenant_access_levels al USING (access_level_id) JOIN invitation_statuses st ON st.invitation_status_id = i.invitation_state
             WHERE i.tenant_id = @tenant_id ORDER BY i.created_at DESC LIMIT 100
             """;
         await using var command = dataSource.CreateCommand(sql); command.Parameters.AddWithValue("tenant_id", tenantId);
         await using var reader = await command.ExecuteReaderAsync(ct); var rows = new List<TenantInvitationSummary>();
-        while (await reader.ReadAsync(ct)) rows.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetBoolean(3), reader.GetString(4), reader.GetFieldValue<DateTimeOffset>(5), reader.IsDBNull(6) ? null : reader.GetFieldValue<DateTimeOffset>(6)));
+        while (await reader.ReadAsync(ct)) rows.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetBoolean(3), reader.GetString(4), reader.GetFieldValue<DateTimeOffset>(5), reader.IsDBNull(6) ? null : reader.GetFieldValue<DateTimeOffset>(6), reader.IsDBNull(7) ? null : reader.GetString(7)));
         return rows;
     }
 
@@ -68,7 +73,19 @@ internal sealed class PostgresTenantUserAdministrationStore(NpgsqlDataSource dat
             WHERE al.code=@access AND st.code='pending' AND EXISTS(SELECT 1 FROM tenants t JOIN tenant_statuses ts USING(tenant_status_id) WHERE t.tenant_id=@tenant_id AND ts.code<>'disabled') ON CONFLICT DO NOTHING
             """, c, tx))
         { cmd.Parameters.AddWithValue("id", id); cmd.Parameters.AddWithValue("tenant_id", tenantId); cmd.Parameters.AddWithValue("email", input.Email!); cmd.Parameters.AddWithValue("admin", input.IsTenantAdmin); cmd.Parameters.AddWithValue("actor", actor); cmd.Parameters.AddWithValue("access", input.AccessLevel!); if (await cmd.ExecuteNonQueryAsync(ct) == 0) return OperationResult.Fail("duplicate_invitation"); }
-        await tx.CommitAsync(ct); return OperationResult.Ok(new TenantInvitationSummary(id, input.Email!, input.AccessLevel!, input.IsTenantAdmin, "pending", DateTimeOffset.UtcNow, null));
+        if (!input.IsTenantAdmin)
+        {
+            var encrypted = protector.Protect(id, input.InitialPassword!);
+            await using var job = new NpgsqlCommand("""
+                INSERT INTO identity_provisioning_outbox(invitation_id,tenant_id,first_name,last_name,encrypted_password)
+                VALUES (@id,@tenant,@first,@last,@password)
+                """, c, tx);
+            job.Parameters.AddWithValue("id", id); job.Parameters.AddWithValue("tenant", tenantId);
+            job.Parameters.AddWithValue("first", input.FirstName!.Trim()); job.Parameters.AddWithValue("last", input.LastName!.Trim());
+            job.Parameters.AddWithValue("password", encrypted);
+            await job.ExecuteNonQueryAsync(ct);
+        }
+        await tx.CommitAsync(ct); return OperationResult.Ok(new TenantInvitationSummary(id, input.Email!, input.AccessLevel!, input.IsTenantAdmin, "pending", DateTimeOffset.UtcNow, null, input.IsTenantAdmin ? null : "pending"));
     }
 
     public async Task<OperationResult> RevokeInvitationAsync(Guid tenantId, Guid invitationId, string actor, CancellationToken ct)
@@ -77,6 +94,8 @@ internal sealed class PostgresTenantUserAdministrationStore(NpgsqlDataSource dat
         if (!await IsAdmin(c, tx, tenantId, actor, ct)) return OperationResult.Fail("forbidden");
         await using var cmd = new NpgsqlCommand("UPDATE tenant_invitations SET invitation_state=(SELECT invitation_status_id FROM invitation_statuses WHERE code='revoked') WHERE tenant_id=@tenant_id AND invitation_id=@id AND invitation_state=(SELECT invitation_status_id FROM invitation_statuses WHERE code='pending')", c, tx);
         cmd.Parameters.AddWithValue("tenant_id", tenantId); cmd.Parameters.AddWithValue("id", invitationId); if (await cmd.ExecuteNonQueryAsync(ct) == 0) return OperationResult.Fail("not_found");
+        await using (var clear = new NpgsqlCommand("UPDATE identity_provisioning_outbox SET encrypted_password=NULL, failed_at=now() WHERE invitation_id=@id", c, tx))
+        { clear.Parameters.AddWithValue("id", invitationId); await clear.ExecuteNonQueryAsync(ct); }
         await tx.CommitAsync(ct); return OperationResult.Ok();
     }
 

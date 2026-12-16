@@ -77,6 +77,7 @@ try {
     if ($entry.status -ne 'active') { throw 'Provisioning did not complete in time.' }
     $profileUrl = "http://localhost:5100/api/v1/accounting/tenants/$tenantId/profile"
     Assert-Forbidden $profileUrl $headers
+    Assert-Forbidden "http://localhost:5100/api/v1/accounting/tenants/$tenantId/settings" $headers
     Invoke-RestMethod -Method Post -Uri 'http://localhost:5110/api/v1/me/invitations/accept' -Headers $headers -ContentType 'application/json' -Body '{}' | Out-Null
     $profile = Invoke-RestMethod -Uri $profileUrl -Headers $headers
     if ($profile.displayName -ne "Phase 1A smoke $suffix") { throw 'The initial Accounting profile was not provisioned.' }
@@ -86,8 +87,91 @@ try {
     Invoke-RestMethod -Method Put -Uri $profileUrl -Headers $headers -ContentType 'application/json' -Body $update | Out-Null
     $profile = Invoke-RestMethod -Uri $profileUrl -Headers $headers
     if ($profile.displayName -ne "Updated $suffix") { throw 'Profile update did not persist.' }
+    $settingsUrl = "http://localhost:5100/api/v1/accounting/tenants/$tenantId/settings"
+    $accountingSettings = Invoke-RestMethod -Uri $settingsUrl -Headers $headers
+    if ($accountingSettings.financialYearStartMonth -ne 4 -or $accountingSettings.financialYearStartDay -ne 1 -or $accountingSettings.amountDecimalPlaces -ne 2) {
+        throw 'Accounting settings defaults were not initialized.'
+    }
+    $settingsUpdate = @{
+        financialYearStartMonth = 4; financialYearStartDay = 1; amountDecimalPlaces = 4
+        commencedThisFinancialYear = $true; lockFinancialYear = $true; version = $accountingSettings.version
+    }
+    $savedSettings = Invoke-RestMethod -Method Put -Uri $settingsUrl -Headers $headers -ContentType 'application/json' -Body ($settingsUpdate | ConvertTo-Json)
+    if (-not $savedSettings.financialYearLocked -or $savedSettings.amountDecimalPlaces -ne 4) { throw 'Accounting settings did not save.' }
+    try {
+        Invoke-RestMethod -Method Put -Uri $settingsUrl -Headers $headers -ContentType 'application/json' -Body ($settingsUpdate | ConvertTo-Json) | Out-Null
+        throw 'A stale settings version unexpectedly saved.'
+    }
+    catch {
+        if ([int]$_.Exception.Response.StatusCode -ne 409) { throw }
+    }
+    $settingsUpdate.version = $savedSettings.version
+    $settingsUpdate.financialYearStartMonth = 1
+    try {
+        Invoke-RestMethod -Method Put -Uri $settingsUrl -Headers $headers -ContentType 'application/json' -Body ($settingsUpdate | ConvertTo-Json) | Out-Null
+        throw 'Locked financial-year dates unexpectedly changed.'
+    }
+    catch {
+        if ([int]$_.Exception.Response.StatusCode -ne 409) { throw }
+    }
+    # Verify queued regular-user provisioning and the first-login password change.
+    $regularEmail = "regular-$suffix@example.invalid"
+    $temporaryPassword = "Aa1!$([guid]::NewGuid().ToString('N'))"
+    $newPassword = "Bb2!$([guid]::NewGuid().ToString('N'))"
+    $inviteBody = @{ email=$regularEmail; firstName='Smoke'; lastName='Regular'
+        initialPassword=$temporaryPassword; accessLevel='read-only'; isTenantAdmin=$false } | ConvertTo-Json
+    $invitation = Invoke-RestMethod -Method Post -Uri "http://localhost:5110/api/v1/tenants/$tenantId/invitations" -Headers $headers -ContentType 'application/json' -Body $inviteBody
+    $deadline = (Get-Date).AddSeconds(90)
+    do {
+        Start-Sleep -Seconds 2
+        $row = (Invoke-RestMethod -Uri "http://localhost:5110/api/v1/tenants/$tenantId/invitations" -Headers $headers) |
+            Where-Object invitationId -eq $invitation.invitationId
+        if ($row.identityProvisioningStatus -eq 'failed') { throw 'Regular identity provisioning failed.' }
+    } while ($row.identityProvisioningStatus -ne 'ready-new' -and (Get-Date) -lt $deadline)
+    if ($row.identityProvisioningStatus -ne 'ready-new') { throw 'Regular identity provisioning timed out.' }
+    $regularUser = Invoke-RestMethod -Uri "$realm/users?email=$regularEmail&exact=true" -Headers $adminHeaders | Select-Object -First 1
+    if (-not $regularUser -or 'UPDATE_PASSWORD' -notin $regularUser.requiredActions) { throw 'Temporary password action missing.' }
+    $verifier = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48)).TrimEnd('=').Replace('+','-').Replace('/','_')
+    $challenge = [Convert]::ToBase64String([Security.Cryptography.SHA256]::HashData([Text.Encoding]::ASCII.GetBytes($verifier))).TrimEnd('=').Replace('+','-').Replace('/','_')
+    $redirect = 'http://localhost:4200/onboarding'
+    $authUrl = "http://localhost:8080/realms/society-local/protocol/openid-connect/auth?client_id=society-web&response_type=code&scope=openid&redirect_uri=$([uri]::EscapeDataString($redirect))&code_challenge=$challenge&code_challenge_method=S256"
+    $page = Invoke-WebRequest -Uri $authUrl -SessionVariable kcSession
+    $form = [regex]::Match($page.Content, '<form[^>]*action="([^"]+)"[^>]*>')
+    if (-not $form.Success) { throw 'Keycloak login form was not found.' }
+    $action = [Net.WebUtility]::HtmlDecode($form.Groups[1].Value)
+    # Browsers permit Secure cookies on localhost. PowerShell's cookie container does not.
+    $cookies = ($kcSession.Cookies.GetAllCookies() | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join '; '
+    $page = Invoke-WebRequest -Uri $action -Method Post -WebSession $kcSession -Headers @{ Cookie=$cookies } -Body @{ username=$regularEmail; password=$temporaryPassword }
+    $form = [regex]::Match($page.Content, '<form[^>]*action="([^"]+)"[^>]*>')
+    if (-not $form.Success -or $page.Content -notmatch 'password-new') { throw 'Keycloak did not request a password change.' }
+    $action = [Net.WebUtility]::HtmlDecode($form.Groups[1].Value)
+    $cookies = ($kcSession.Cookies.GetAllCookies() | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join '; '
+    $handler = [Net.Http.HttpClientHandler]::new()
+    $handler.AllowAutoRedirect = $false
+    $handler.UseCookies = $false
+    $client = [Net.Http.HttpClient]::new($handler)
+    try {
+        $client.DefaultRequestHeaders.Add('Cookie', $cookies)
+        $formData = [Collections.Generic.Dictionary[string,string]]::new()
+        $formData.Add('password-new', $newPassword)
+        $formData.Add('password-confirm', $newPassword)
+        $content = [Net.Http.FormUrlEncodedContent]::new($formData)
+        $response = $client.PostAsync($action, $content).GetAwaiter().GetResult()
+        if ([int]$response.StatusCode -notin @(302,303)) { throw 'Keycloak password change did not redirect.' }
+        $location = $response.Headers.Location
+    } finally { $client.Dispose(); $handler.Dispose() }
+    $code = [System.Web.HttpUtility]::ParseQueryString($location.Query)['code']
+    if (-not $code) { throw 'Keycloak authorization code missing.' }
+    $regularToken = Invoke-RestMethod -Method Post -Uri $tokenUrl -ContentType 'application/x-www-form-urlencoded' -Body @{
+        client_id='society-web'; grant_type='authorization_code'; code=$code; redirect_uri=$redirect; code_verifier=$verifier
+    }
+    $regularHeaders = @{ Authorization="Bearer $($regularToken.access_token)" }
+    $accepted = Invoke-RestMethod -Method Post -Uri 'http://localhost:5110/api/v1/me/invitations/accept' -Headers $regularHeaders -ContentType 'application/json' -Body '{}'
+    if ($tenantId -notin $accepted.acceptedTenantIds) { throw 'Provisioned user could not accept the invitation.' }
+    $access = Invoke-RestMethod -Uri "http://localhost:5110/api/v1/me/tenants/$tenantId/access" -Headers $regularHeaders
+    if ($access.isTenantAdmin -or $access.accessLevel -ne 'read-only') { throw 'Regular user received incorrect access.' }
     $otherTenant = [guid]::NewGuid().ToString()
-    $visible = & docker exec society-platform-postgres psql -U society_accounting -d society_accounting -qAt -v ON_ERROR_STOP=1 -c "BEGIN; SET LOCAL app.tenant_id='$otherTenant'; SELECT count(*) FROM tenant_profiles WHERE tenant_id='$tenantId'; COMMIT;"
+    $visible = & docker exec society-platform-postgres psql -U society_accounting -d society_accounting -qAt -v ON_ERROR_STOP=1 -c "BEGIN; SET LOCAL app.tenant_id='$otherTenant'; SELECT count(*) FROM tenant_accounting_settings WHERE tenant_id='$tenantId'; COMMIT;"
     if ($LASTEXITCODE -ne 0 -or $visible -ne '0') { throw 'Accounting row security exposed another tenant profile.' }
     $serviceToken = Invoke-RestMethod -Method Post -Uri $tokenUrl -ContentType 'application/x-www-form-urlencoded' -Body @{
         client_id = 'society-provisioner'; client_secret = 'local-provisioner-only'; grant_type = 'client_credentials'
@@ -99,6 +183,7 @@ try {
     if ($profile.displayName -ne "Updated $suffix") { throw 'Provisioning retry overwrote the profile.' }
     Invoke-RestMethod -Method Post -Uri "http://localhost:5110/api/v1/admin/tenants/$tenantId/disable" -Headers $headers -ContentType 'application/json' -Body '{}' | Out-Null
     Assert-Forbidden $profileUrl $headers
+    Assert-Forbidden "http://localhost:5100/api/v1/accounting/tenants/$tenantId/settings" $headers
     Invoke-RestMethod -Method Post -Uri "http://localhost:5110/api/v1/admin/tenants/$tenantId/reactivate" -Headers $headers -ContentType 'application/json' -Body '{}' | Out-Null
     Invoke-RestMethod -Uri $profileUrl -Headers $headers | Out-Null
     Write-Output 'Phase 1A smoke check passed.'
@@ -106,8 +191,8 @@ try {
 finally {
     if ($tenantId) {
         $id = ([guid]$tenantId).ToString()
-        Invoke-LocalSql 'society_control_plane' "DELETE FROM provisioning_outbox WHERE tenant_id='$id'; DELETE FROM tenant_memberships WHERE tenant_id='$id'; DELETE FROM tenant_invitations WHERE tenant_id='$id'; DELETE FROM tenants WHERE tenant_id='$id';" | Out-Null
-        Invoke-LocalSql 'society_accounting' "DELETE FROM tenant_registrations WHERE tenant_id='$id'; DELETE FROM tenant_contacts WHERE tenant_id='$id'; DELETE FROM tenant_addresses WHERE tenant_id='$id'; DELETE FROM tenant_profiles WHERE tenant_id='$id'; DELETE FROM accounting_tenants WHERE tenant_id='$id';" | Out-Null
+        Invoke-LocalSql 'society_control_plane' "DELETE FROM identity_provisioning_outbox WHERE tenant_id='$id'; DELETE FROM provisioning_outbox WHERE tenant_id='$id'; DELETE FROM tenant_memberships WHERE tenant_id='$id'; DELETE FROM tenant_invitations WHERE tenant_id='$id'; DELETE FROM tenants WHERE tenant_id='$id';" | Out-Null
+        Invoke-LocalSql 'society_accounting' "DELETE FROM tenant_accounting_settings WHERE tenant_id='$id'; DELETE FROM tenant_registrations WHERE tenant_id='$id'; DELETE FROM tenant_contacts WHERE tenant_id='$id'; DELETE FROM tenant_addresses WHERE tenant_id='$id'; DELETE FROM tenant_profiles WHERE tenant_id='$id'; DELETE FROM accounting_tenants WHERE tenant_id='$id';" | Out-Null
     }
     if ($subject) { Invoke-LocalSql 'society_control_plane' "DELETE FROM product_admin_assignments WHERE identity_subject='$subject';" | Out-Null }
     if ($adminHeaders) {
@@ -116,6 +201,8 @@ finally {
             password = $settings['KEYCLOAK_ADMIN_PASSWORD']; grant_type = 'password'
         }
         $adminHeaders = @{ Authorization = "Bearer $($freshToken.access_token)" }
+        $cleanupRegular = Invoke-RestMethod -Uri "$realm/users?email=regular-$suffix@example.invalid&exact=true" -Headers $adminHeaders | Select-Object -First 1
+        if ($cleanupRegular) { Invoke-RestMethod -Method Delete -Uri "$realm/users/$($cleanupRegular.id)" -Headers $adminHeaders | Out-Null }
         $cleanupUser = Invoke-RestMethod -Uri "$realm/users?username=$username&exact=true" -Headers $adminHeaders | Select-Object -First 1
         if ($cleanupUser) { Invoke-RestMethod -Method Delete -Uri "$realm/users/$($cleanupUser.id)" -Headers $adminHeaders | Out-Null }
         $cleanupClient = Invoke-RestMethod -Uri "$realm/clients?clientId=$clientId" -Headers $adminHeaders | Select-Object -First 1

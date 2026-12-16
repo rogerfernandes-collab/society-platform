@@ -62,6 +62,12 @@ internal sealed class PostgresProvisioningStore(NpgsqlDataSource dataSource) : I
                 """, connection, transaction);
             reset.Parameters.AddWithValue("tenant", tenantId);
             await reset.ExecuteNonQueryAsync(ct);
+            await using var identityReset = new NpgsqlCommand("""
+                UPDATE identity_provisioning_outbox SET published_at=NULL
+                WHERE tenant_id=@tenant AND completed_at IS NULL AND failed_at IS NULL
+                """, connection, transaction);
+            identityReset.Parameters.AddWithValue("tenant", tenantId);
+            await identityReset.ExecuteNonQueryAsync(ct);
         }
         await transaction.CommitAsync(ct);
         return changed != 0;

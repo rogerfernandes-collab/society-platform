@@ -79,10 +79,20 @@ public sealed class TenantUserAdministrationServiceTests
     }
 
     [Fact]
+    public async Task Regular_invitation_requires_identity_details()
+    {
+        var store = new FakeStore { IsAdmin = true };
+        var result = await NewService(store).CreateInvitationAsync(TenantId, "actor",
+            new("valid@example.com", "write", false), CancellationToken.None);
+        Assert.Equal("invalid_identity", result.Error);
+        Assert.Equal(0, store.CreateInvitationCalls);
+    }
+
+    [Fact]
     public async Task CreateInvitation_denies_non_admin()
     {
         var store = new FakeStore();
-        var result = await NewService(store).CreateInvitationAsync(TenantId, "actor", new("valid@example.com", "write", false), CancellationToken.None);
+        var result = await NewService(store).CreateInvitationAsync(TenantId, "actor", new("valid@example.com", "write", false, "Test", "User", "TemporaryPassword123!"), CancellationToken.None);
         Assert.Equal("forbidden", result.Error);
         Assert.Equal(0, store.CreateInvitationCalls);
     }
@@ -91,7 +101,7 @@ public sealed class TenantUserAdministrationServiceTests
     public async Task CreateInvitation_propagates_store_conflict()
     {
         var store = new FakeStore { IsAdmin = true, InvitationResult = OperationResult.Fail("duplicate_invitation") };
-        var result = await NewService(store).CreateInvitationAsync(TenantId, "actor", new("valid@example.com", "write", false), CancellationToken.None);
+        var result = await NewService(store).CreateInvitationAsync(TenantId, "actor", new("valid@example.com", "write", false, "Test", "User", "TemporaryPassword123!"), CancellationToken.None);
         Assert.Equal("duplicate_invitation", result.Error);
     }
 

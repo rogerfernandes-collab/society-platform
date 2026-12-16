@@ -1,8 +1,8 @@
 namespace Society.TenantManagement.Application.Users;
 
 public sealed record TenantUserSummary(string IdentitySubject, string? Email, string AccessLevel, bool IsTenantAdmin, string Status, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, DateTimeOffset? DisabledAt);
-public sealed record TenantInvitationSummary(Guid InvitationId, string Email, string AccessLevel, bool IsTenantAdmin, string Status, DateTimeOffset CreatedAt, DateTimeOffset? AcceptedAt);
-public sealed record InvitationInput(string? Email, string? AccessLevel, bool IsTenantAdmin);
+public sealed record TenantInvitationSummary(Guid InvitationId, string Email, string AccessLevel, bool IsTenantAdmin, string Status, DateTimeOffset CreatedAt, DateTimeOffset? AcceptedAt, string? IdentityProvisioningStatus = null);
+public sealed record InvitationInput(string? Email, string? AccessLevel, bool IsTenantAdmin, string? FirstName = null, string? LastName = null, string? InitialPassword = null);
 public sealed record MembershipInput(string? AccessLevel, bool IsTenantAdmin);
 public sealed record OperationResult(bool Succeeded, string? Error = null, object? Value = null)
 {
@@ -39,6 +39,9 @@ public sealed class TenantUserAdministrationService(ITenantUserAdministrationSto
         var email = Society.TenantManagement.Domain.Users.TenantUserPolicies.NormalizeEmail(input.Email);
         var access = Society.TenantManagement.Domain.Users.TenantUserPolicies.NormalizeAccessLevel(input.AccessLevel);
         if (email is null || access is null) return OperationResult.Fail("invalid_invitation");
+        if (!input.IsTenantAdmin && (string.IsNullOrWhiteSpace(input.FirstName) || input.FirstName.Trim().Length > 100 ||
+            string.IsNullOrWhiteSpace(input.LastName) || input.LastName.Trim().Length > 100 ||
+            input.InitialPassword is null || input.InitialPassword.Length is < 16 or > 128)) return OperationResult.Fail("invalid_identity");
         if (!await store.IsTenantAdminAsync(tenantId, actor, ct)) return OperationResult.Fail("forbidden");
         return await store.CreateInvitationAsync(tenantId, actor, input with { Email = email, AccessLevel = access }, ct);
     }

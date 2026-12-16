@@ -125,3 +125,18 @@ ALTER TABLE tenant_memberships ADD COLUMN IF NOT EXISTS updated_at timestamptz N
 ALTER TABLE tenant_memberships ADD COLUMN IF NOT EXISTS disabled_at timestamptz NULL;
 ALTER TABLE tenant_memberships ADD COLUMN IF NOT EXISTS disabled_by_subject text NULL;
 CREATE INDEX IF NOT EXISTS ix_tenant_memberships_subject ON tenant_memberships(identity_subject);
+
+ALTER TABLE tenant_invitations ADD COLUMN IF NOT EXISTS provisioned_subject text NULL;
+CREATE TABLE IF NOT EXISTS identity_provisioning_outbox (
+    invitation_id uuid PRIMARY KEY REFERENCES tenant_invitations(invitation_id),
+    tenant_id uuid NOT NULL REFERENCES tenants(tenant_id),
+    first_name varchar(100) NOT NULL,
+    last_name varchar(100) NOT NULL,
+    encrypted_password text NULL,
+    attempts integer NOT NULL DEFAULT 0,
+    next_attempt_at timestamptz NOT NULL DEFAULT now(),
+    published_at timestamptz NULL,
+    completed_at timestamptz NULL,
+    failed_at timestamptz NULL
+);
+ALTER TABLE identity_provisioning_outbox ADD COLUMN IF NOT EXISTS identity_created boolean NULL;

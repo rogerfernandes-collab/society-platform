@@ -64,7 +64,7 @@ internal sealed class PostgresTenantDirectoryStore(NpgsqlDataSource dataSource) 
         return rows;
     }
 
-    public async Task<IReadOnlyList<Guid>> AcceptInvitationsAsync(string subject, string email, CancellationToken ct)
+    public async Task<IReadOnlyList<Guid>> AcceptInvitationsAsync(string subject, string? email, CancellationToken ct)
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
@@ -73,7 +73,9 @@ internal sealed class PostgresTenantDirectoryStore(NpgsqlDataSource dataSource) 
                 UPDATE tenant_invitations i SET invitation_state=2, accepted_by_subject=@subject, accepted_at=now()
                 FROM tenants t JOIN tenant_statuses ts USING(tenant_status_id)
                 WHERE i.tenant_id=t.tenant_id AND ts.code <> 'disabled'
-                  AND i.invitation_state=1 AND lower(i.email)=lower(@email)
+                  AND i.invitation_state=1 AND (i.provisioned_subject=@subject OR
+                    (i.provisioned_subject IS NULL AND @email IS NOT NULL AND lower(i.email)=lower(@email)
+                     AND NOT EXISTS (SELECT 1 FROM identity_provisioning_outbox j WHERE j.invitation_id=i.invitation_id)))
                 RETURNING i.tenant_id,i.email,i.access_level_id,i.tenant_admin
             )
             INSERT INTO tenant_memberships(tenant_id,identity_subject,email,access_level_id,tenant_admin)
@@ -84,7 +86,7 @@ internal sealed class PostgresTenantDirectoryStore(NpgsqlDataSource dataSource) 
               disabled_at=NULL, disabled_by_subject=NULL, updated_at=now()
             RETURNING tenant_id
             """, connection, transaction);
-        command.Parameters.AddWithValue("subject", subject); command.Parameters.AddWithValue("email", email);
+        command.Parameters.AddWithValue("subject", subject); command.Parameters.Add("email", NpgsqlTypes.NpgsqlDbType.Text).Value = (object?)email ?? DBNull.Value;
         var tenants = new List<Guid>();
         await using (var reader = await command.ExecuteReaderAsync(ct))
             while (await reader.ReadAsync(ct)) tenants.Add(reader.GetGuid(0));
