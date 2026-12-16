@@ -3,6 +3,15 @@
     <a class="brand" routerLink="/tenant"><span class="brand-mark">S</span><span>Society Platform</span></a>
     <div class="tenant-user"><span>{{ auth.username() }}</span><button mat-button type="button" (click)="signOut()">Sign out</button></div>
   </header>
+  @if (tenantId(); as id) {
+    <nav class="tenant-nav" aria-label="Organisation navigation">
+      <a [routerLink]="['/tenant', id, 'profile']" routerLinkActive="active">Organisation profile</a>
+      <a [routerLink]="['/tenant', id, 'settings']" routerLinkActive="active">Accounting settings</a>
+      @if (canManageUsers()) {
+        <a [routerLink]="['/tenant', id, 'users']" routerLinkActive="active">User Administration</a>
+      }
+    </nav>
+  }
   <router-outlet />
   <footer>Private workspaces for trusts and societies</footer>
 </main>

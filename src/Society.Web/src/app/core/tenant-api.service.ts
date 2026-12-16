@@ -42,6 +42,7 @@ export interface TenantInvitation {
   status: 'pending' | 'accepted' | 'expired' | 'revoked';
   createdAt: string;
   acceptedAt: string | null;
+  identityProvisioningStatus?: string | null;
 }
 
 export interface TenantAccess {
@@ -50,6 +51,7 @@ export interface TenantAccess {
 }
 
 export interface CreateTenantInvitationRequest {
+  firstName?: string; lastName?: string; initialPassword?: string;
   email: string;
   accessLevel: 'read-only' | 'write';
   isTenantAdmin: boolean;
@@ -68,6 +70,22 @@ export type TenantProfileUpdate = Omit<TenantProfile, 'tenantId' | 'registration
   registrations: Omit<TenantProfile['registrations'][number], 'registrationTypeName'>[];
 };
 
+export interface AccountingSettings {
+  financialYearStartMonth: number;
+  financialYearStartDay: number;
+  amountDecimalPlaces: number;
+  commencedThisFinancialYear: boolean;
+  financialYearLocked: boolean;
+  version: number;
+  currentFinancialYearStart: string;
+  currentFinancialYearEnd: string;
+  currency: string;
+  basis: string;
+}
+
+export type AccountingSettingsUpdate = Pick<AccountingSettings,
+  'financialYearStartMonth' | 'financialYearStartDay' | 'amountDecimalPlaces' | 'commencedThisFinancialYear' | 'version'
+> & { lockFinancialYear: boolean };
 @Injectable({ providedIn: 'root' })
 export class TenantApiService {
   private readonly http = inject(HttpClient);
@@ -93,6 +111,13 @@ export class TenantApiService {
     return this.http.post<{ acceptedTenantIds: string[] }>(`${this.config.config()?.apiBaseUrl}/api/v1/me/invitations/accept`, {});
   }
 
+  getAccountingSettings(tenantId: string) {
+    return this.http.get<AccountingSettings>(`${this.config.config()?.apiBaseUrl}/api/v1/accounting/tenants/${tenantId}/settings`);
+  }
+
+  saveAccountingSettings(tenantId: string, settings: AccountingSettingsUpdate) {
+    return this.http.put<AccountingSettings>(`${this.config.config()?.apiBaseUrl}/api/v1/accounting/tenants/${tenantId}/settings`, settings);
+  }
   getProfile(tenantId: string) {
     return this.http.get<TenantProfile>(`${this.config.config()?.apiBaseUrl}/api/v1/accounting/tenants/${tenantId}/profile`);
   }

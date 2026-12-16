@@ -23,6 +23,7 @@ export const routes: Routes = [
       { path: '', loadComponent: () => import('./pages/tenant-home.component').then((m) => m.TenantHomeComponent) },
       { path: ':tenantId', pathMatch: 'full', redirectTo: ':tenantId/profile' },
       { path: ':tenantId/profile', loadComponent: () => import('./pages/tenant-profile.component').then((m) => m.TenantProfileComponent) },
+      { path: ':tenantId/settings', loadComponent: () => import('./pages/accounting-settings.component').then((m) => m.AccountingSettingsComponent) },
       { path: ':tenantId/users', loadComponent: () => import('./pages/tenant-user-admin.component').then((m) => m.TenantUserAdminComponent) },
     ],
   },

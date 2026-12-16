@@ -14,6 +14,7 @@ import { TenantApiService, TenantProfile } from '../core/tenant-api.service';
       @if (!loading() && !error()) {
         <div class="eyebrow">ORGANISATION PROFILE</div>
         <h1>{{ displayName || 'Complete your organisation profile' }}</h1>
+        <a class="users-link" [routerLink]="['/tenant', tenantId, 'settings']">Accounting settings →</a>
         @if (canManageUsers()) { <a class="users-link" [routerLink]="['/tenant', tenantId, 'users']">Manage users and invitations →</a> }
         <p>These details are stored in the Accounting database and are visible only to authorised members of this organisation.</p>
         @if (saved()) { <div class="notice">Profile saved.</div> }
