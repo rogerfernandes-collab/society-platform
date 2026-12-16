@@ -1,3 +1,5 @@
+using Society.Application.AccountingSettings;
+using Society.Infrastructure.AccountingSettings;
 using Npgsql;
 using Society.Api.Endpoints;
 using Society.Application.Profiles;
@@ -7,6 +9,9 @@ var builder = WebApplication.CreateBuilder(args);
 var connectionString = builder.Configuration.GetConnectionString("Accounting")
     ?? throw new InvalidOperationException("Accounting connection string is required.");
 builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connectionString));
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<IAccountingSettingsStore, PostgresAccountingSettingsStore>();
+builder.Services.AddScoped<AccountingSettingsService>();
 builder.Services.AddScoped<ITenantProfileStore, PostgresTenantProfileStore>();
 builder.Services.AddScoped<TenantProfileService>();
 builder.Services.AddHttpClient<ITenantAccessVerifier, HttpTenantAccessVerifier>(client =>
@@ -38,6 +43,7 @@ app.MapGet("/health/ready", async (NpgsqlDataSource db, CancellationToken ct) =>
 });
 
 app.MapTenantProfileEndpoints();
+app.MapAccountingSettingsEndpoints();
 
 var dataSource = app.Services.GetRequiredService<NpgsqlDataSource>();
 await using (var command = dataSource.CreateCommand(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "accounting-schema.sql"))))

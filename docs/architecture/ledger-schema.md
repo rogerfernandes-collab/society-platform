@@ -44,7 +44,9 @@ Seed `transaction_type_master` with `INCOME`, `EXPENSE`, and `TRANSFER`; these a
 
 ### Tenant accounting settings
 
-Store tenant-level accounting preferences either on the tenant profile or in a one-to-one `tenant_accounting_settings` row:
+Phase 2A implements a one-to-one `tenant_accounting_settings` row with tenant RLS, a version counter, a recurring FY start month/day, and an irreversible application lock. Posting must set the lock within the first booking transaction. The current implementation does not yet include journal posting.
+
+The settings are:
 
 - `amount_decimal_places` — small integer constrained to 2 or 4; default 2. Monetary columns use `numeric(18,4)` storage, and validation/rendering follow this setting.
 - `commenced_in_current_fy` — explicit onboarding choice for the active financial year. If true, comparative Previous Year values are Not Applicable. Retain the relevant financial-year identifier/date so the choice is not an unqualified permanent flag.
@@ -264,4 +266,3 @@ A ₹10,000 transfer from Bank A to Bank B has Bank B debited and Bank A credite
 ## Diagnostic logging is separate
 
 V1 operational logs go to a dedicated logging/monitoring platform, not into ledger tables. Correlate events with request/trace IDs and job IDs, while keeping raw descriptions, evidence contents, prompts, and extracted text out of diagnostic logs. A durable business audit trail is deferred and should be designed separately if brought into scope.
-

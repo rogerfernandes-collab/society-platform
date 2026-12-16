@@ -14,6 +14,7 @@ public sealed class PostgresTenantProfileStore(NpgsqlDataSource dataSource) : IT
         await using var command = new NpgsqlCommand("""
             INSERT INTO accounting_tenants(tenant_id) VALUES (@tenant) ON CONFLICT DO NOTHING;
             INSERT INTO tenant_profiles(tenant_id,display_name,entity_type) VALUES (@tenant,@name,@type) ON CONFLICT DO NOTHING;
+            INSERT INTO tenant_accounting_settings(tenant_id) VALUES (@tenant) ON CONFLICT DO NOTHING;
             """, connection, transaction);
         command.Parameters.AddWithValue("tenant", tenantId);
         command.Parameters.AddWithValue("name", name);

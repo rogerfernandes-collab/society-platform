@@ -64,3 +64,25 @@ BEGIN
     EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (tenant_id = nullif(current_setting(''app.tenant_id'', true), '''')::uuid) WITH CHECK (tenant_id = nullif(current_setting(''app.tenant_id'', true), '''')::uuid)', tbl);
   END LOOP;
 END $$;
+
+CREATE TABLE IF NOT EXISTS tenant_accounting_settings (
+    tenant_id uuid PRIMARY KEY REFERENCES accounting_tenants(tenant_id),
+    financial_year_start_month smallint NOT NULL DEFAULT 4,
+    financial_year_start_day smallint NOT NULL DEFAULT 1,
+    amount_decimal_places smallint NOT NULL DEFAULT 2 CHECK (amount_decimal_places IN (2,4)),
+    commenced_financial_year_start date NULL,
+    financial_year_locked boolean NOT NULL DEFAULT false,
+    version bigint NOT NULL DEFAULT 1 CHECK (version >= 1),
+    currency char(3) NOT NULL DEFAULT 'INR' CHECK (currency = 'INR'),
+    accounting_basis text NOT NULL DEFAULT 'cash' CHECK (accounting_basis = 'cash'),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    CHECK (financial_year_start_month BETWEEN 1 AND 12 AND financial_year_start_day BETWEEN 1 AND
+        CASE financial_year_start_month WHEN 2 THEN 28 WHEN 4 THEN 30 WHEN 6 THEN 30
+        WHEN 9 THEN 30 WHEN 11 THEN 30 ELSE 31 END)
+);
+ALTER TABLE tenant_accounting_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE tenant_accounting_settings FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation ON tenant_accounting_settings;
+CREATE POLICY tenant_isolation ON tenant_accounting_settings
+    USING (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid)
+    WITH CHECK (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid);

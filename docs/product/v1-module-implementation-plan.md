@@ -1,6 +1,6 @@
 # V1 module implementation plan
 
-**Status:** Increment 1A is implemented for local verification. Accounting setup is next.
+**Status:** Increment 1A and Phase 2A accounting settings are implemented for local verification. Chart of accounts and opening journals are next.
 
 ## Current implementation checkpoint (2026-12-15)
 
@@ -48,6 +48,15 @@ Suggested backend modules:
 - Configure the tenant's chart, account defaults, financial year, and precision.
 - Enter opening balances as one balanced opening journal; transactions stay unavailable until setup completes.
 - Deliverable: accounting setup is ready for manual transactions.
+
+#### Phase 2A — Financial-year settings
+
+- Accounting stores one tenant-scoped settings row with INR, cash basis, precision 2 or 4, and an annual start month/day. Defaults are 1 April and precision 2.
+- Tenant members can view settings. Tenant Admins can edit and explicitly lock the annual start date. A lock cannot be reversed through the application.
+- The commencement flag is stored against the financial-year start and affects comparative presentation only. Current FY dates use the India calendar date.
+- Settings updates use a version check to prevent overwriting concurrent changes. Recurring 29 February starts are rejected.
+- The posting increment must lock the financial-year dates in the same database transaction as the first booked journal, including the opening journal. No journal posting exists yet.
+- Existing tenants receive defaults on first settings access. New tenants receive defaults during Accounting provisioning.
 
 ### Increment 3 — Manual transaction capture and ledger
 
