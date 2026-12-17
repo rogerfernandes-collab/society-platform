@@ -1,6 +1,6 @@
 # V1 module implementation plan
 
-**Status:** Increment 1A and Phase 2A accounting settings are implemented for local verification. Chart of accounts and opening journals are next.
+**Status:** Increment 1A, Phase 2A settings and Phase 2B chart management are implemented for local verification. Opening journals are next.
 
 ## Current implementation checkpoint (2026-12-15)
 
@@ -57,6 +57,14 @@ Suggested backend modules:
 - Settings updates use a version check to prevent overwriting concurrent changes. Recurring 29 February starts are rejected.
 - The posting increment must lock the financial-year dates in the same database transaction as the first booked journal, including the opening journal. No journal posting exists yet.
 - Existing tenants receive defaults on first settings access. New tenants receive defaults during Accounting provisioning.
+
+#### Phase 2B — Chart of Accounts
+
+- Each tenant receives a 32-account starter chart on first access, including 5910 Reimbursement. Classification and report-group catalogs are controlled references. Multiple bank accounts can share the Bank classification with distinct tenant account codes.
+- Tenant Admins manage accounts and transaction defaults. Members can view the chart. Defaults are validated against the tenant, account type and posting status.
+- Deletion sets a flag and preserves the account. System-controlled accounts and accounts used as defaults cannot be deleted. 3310 and 4220 remain protected and non-postable pending the relevant system or accountant workflow.
+- Account changes use version checks. Tenant chart data is protected by PostgreSQL RLS and tenant-aware foreign keys. Normal debit/credit sides are defined by classification, including accumulated depreciation as credit.
+- The opening journal and transaction posting are still pending. The posting increment must enforce account eligibility and retain historical references.
 
 ### Increment 3 — Manual transaction capture and ledger
 

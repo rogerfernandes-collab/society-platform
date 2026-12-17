@@ -24,6 +24,7 @@ export const routes: Routes = [
       { path: ':tenantId', pathMatch: 'full', redirectTo: ':tenantId/profile' },
       { path: ':tenantId/profile', loadComponent: () => import('./pages/tenant-profile.component').then((m) => m.TenantProfileComponent) },
       { path: ':tenantId/settings', loadComponent: () => import('./pages/accounting-settings.component').then((m) => m.AccountingSettingsComponent) },
+      { path: ':tenantId/chart', loadComponent: () => import('./pages/chart-of-accounts.component').then((m) => m.ChartOfAccountsComponent) },
       { path: ':tenantId/users', loadComponent: () => import('./pages/tenant-user-admin.component').then((m) => m.TenantUserAdminComponent) },
     ],
   },

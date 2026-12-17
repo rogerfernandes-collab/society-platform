@@ -87,6 +87,21 @@ try {
     Invoke-RestMethod -Method Put -Uri $profileUrl -Headers $headers -ContentType 'application/json' -Body $update | Out-Null
     $profile = Invoke-RestMethod -Uri $profileUrl -Headers $headers
     if ($profile.displayName -ne "Updated $suffix") { throw 'Profile update did not persist.' }
+    $chartUrl = "http://localhost:5100/api/v1/accounting/tenants/$tenantId/chart"
+    $chart = Invoke-RestMethod -Uri $chartUrl -Headers $headers
+    if ($chart.accounts.Count -ne 32 -or -not ($chart.accounts | Where-Object code -eq '5910')) { throw 'Starter chart was not initialized.' }
+    $bank = @{ code='1211'; name='Second bank'; classification='bank'; reportGroup='bank'
+        isPostable=$true; isActive=$true; version=0 } | ConvertTo-Json
+    $account = Invoke-RestMethod -Method Post -Uri "$chartUrl/accounts" -Headers $headers -ContentType 'application/json' -Body $bank
+    Invoke-RestMethod -Method Put -Uri "$chartUrl/defaults/INCOME/settlement" -Headers $headers -ContentType 'application/json' -Body (@{ accountId=$account.accountId } | ConvertTo-Json) | Out-Null
+    try {
+        Invoke-RestMethod -Method Delete -Uri "$chartUrl/accounts/$($account.accountId)?version=$($account.version)" -Headers $headers | Out-Null
+        throw 'A default account was unexpectedly deleted.'
+    } catch { if ([int]$_.Exception.Response.StatusCode -ne 409) { throw } }
+    Invoke-RestMethod -Method Put -Uri "$chartUrl/defaults/INCOME/settlement" -Headers $headers -ContentType 'application/json' -Body '{"accountId":null}' | Out-Null
+    Invoke-RestMethod -Method Delete -Uri "$chartUrl/accounts/$($account.accountId)?version=$($account.version)" -Headers $headers | Out-Null
+    $chart = Invoke-RestMethod -Uri $chartUrl -Headers $headers
+    if (-not ($chart.accounts | Where-Object { $_.accountId -eq $account.accountId -and $_.isDeleted })) { throw 'Account soft deletion did not persist.' }
     $settingsUrl = "http://localhost:5100/api/v1/accounting/tenants/$tenantId/settings"
     $accountingSettings = Invoke-RestMethod -Uri $settingsUrl -Headers $headers
     if ($accountingSettings.financialYearStartMonth -ne 4 -or $accountingSettings.financialYearStartDay -ne 1 -or $accountingSettings.amountDecimalPlaces -ne 2) {
@@ -192,7 +207,7 @@ finally {
     if ($tenantId) {
         $id = ([guid]$tenantId).ToString()
         Invoke-LocalSql 'society_control_plane' "DELETE FROM identity_provisioning_outbox WHERE tenant_id='$id'; DELETE FROM provisioning_outbox WHERE tenant_id='$id'; DELETE FROM tenant_memberships WHERE tenant_id='$id'; DELETE FROM tenant_invitations WHERE tenant_id='$id'; DELETE FROM tenants WHERE tenant_id='$id';" | Out-Null
-        Invoke-LocalSql 'society_accounting' "DELETE FROM tenant_accounting_settings WHERE tenant_id='$id'; DELETE FROM tenant_registrations WHERE tenant_id='$id'; DELETE FROM tenant_contacts WHERE tenant_id='$id'; DELETE FROM tenant_addresses WHERE tenant_id='$id'; DELETE FROM tenant_profiles WHERE tenant_id='$id'; DELETE FROM accounting_tenants WHERE tenant_id='$id';" | Out-Null
+        Invoke-LocalSql 'society_accounting' "DELETE FROM tenant_transaction_account_defaults WHERE tenant_id='$id'; DELETE FROM ledger_accounts WHERE tenant_id='$id'; DELETE FROM tenant_chart_state WHERE tenant_id='$id'; DELETE FROM tenant_accounting_settings WHERE tenant_id='$id'; DELETE FROM tenant_registrations WHERE tenant_id='$id'; DELETE FROM tenant_contacts WHERE tenant_id='$id'; DELETE FROM tenant_addresses WHERE tenant_id='$id'; DELETE FROM tenant_profiles WHERE tenant_id='$id'; DELETE FROM accounting_tenants WHERE tenant_id='$id';" | Out-Null
     }
     if ($subject) { Invoke-LocalSql 'society_control_plane' "DELETE FROM product_admin_assignments WHERE identity_subject='$subject';" | Out-Null }
     if ($adminHeaders) {
