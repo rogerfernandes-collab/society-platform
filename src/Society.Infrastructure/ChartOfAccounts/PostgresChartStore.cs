@@ -1,10 +1,13 @@
+using Society.Infrastructure.Persistence;
 using Npgsql;
 using Society.Application.ChartOfAccounts;
 
 namespace Society.Infrastructure.ChartOfAccounts;
 
-public sealed class PostgresChartStore(NpgsqlDataSource dataSource) : IChartStore
+public sealed class PostgresChartStore(NpgsqlDataSource dataSource, PostgresUnitOfWork? unitOfWork = null) : IChartStore
 {
+    private readonly PostgresUnitOfWork work = unitOfWork ?? new(dataSource);
+
     private static async Task Execute(NpgsqlConnection c, NpgsqlTransaction tx, string sql, Guid tenant, CancellationToken ct)
     {
         await using var cmd = new NpgsqlCommand(sql, c, tx);
@@ -14,8 +17,9 @@ public sealed class PostgresChartStore(NpgsqlDataSource dataSource) : IChartStor
 
     private async Task<T> Run<T>(Guid tenant, Func<NpgsqlConnection, NpgsqlTransaction, Task<T>> action, CancellationToken ct)
     {
-        await using var c = await dataSource.OpenConnectionAsync(ct);
-        await using var tx = await c.BeginTransactionAsync(ct);
+        await using var lease = await work.OpenAsync(ct);
+        var c = lease.Connection;
+        var tx = lease.Transaction;
         await using (var cmd = new NpgsqlCommand("SELECT set_config('app.tenant_id', @tenant_text, true), pg_advisory_xact_lock(hashtextextended(@tenant_text, 37))", c, tx))
         {
             cmd.Parameters.AddWithValue("tenant_text", tenant.ToString());
@@ -34,7 +38,7 @@ public sealed class PostgresChartStore(NpgsqlDataSource dataSource) : IChartStor
             """, tenant, ct);
         // Seed defaults only for newly created charts. A cleared default stays cleared.
         var result = await action(c, tx);
-        await tx.CommitAsync(ct);
+        await lease.CommitAsync(ct);
         return result;
     }
 

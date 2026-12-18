@@ -20,7 +20,7 @@ public interface IOpeningBalanceStore
 }
 
 public sealed class OpeningBalanceService(ITenantAccessVerifier access, IAccountingSettingsStore settings,
-    IChartStore chart, IOpeningBalanceStore store, TimeProvider clock)
+    IChartStore chart, IOpeningBalanceStore store, TimeProvider clock, IUnitOfWork work)
 {
     public async Task<(OpeningResult Result, OpeningView? View)> GetAsync(Guid tenant, string auth, CancellationToken ct)
     {
@@ -41,8 +41,11 @@ public sealed class OpeningBalanceService(ITenantAccessVerifier access, IAccount
         if (input.Lines is null || !OpeningBalancePolicy.IsBalanced(input.Lines, config.AmountDecimalPlaces, input.ConfirmZeroBalances))
             return (OpeningResult.Invalid, null);
         // Initialize the tenant chart before the atomic posting transaction.
-        await chart.GetAsync(tenant, ct);
-        return await store.PostAsync(tenant, input, start, ct);
+        return await work.ExecuteAsync(async token =>
+        {
+            await chart.GetAsync(tenant, token);
+            return await store.PostAsync(tenant, input, start, token);
+        }, result => result.Result == OpeningResult.Success, ct);
     }
 
     private DateOnly Start(TenantAccountingSettings s) => FinancialYear.StartContaining(

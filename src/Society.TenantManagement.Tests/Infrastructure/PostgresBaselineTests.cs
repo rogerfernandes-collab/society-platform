@@ -32,6 +32,38 @@ public sealed class BrokerFactAttribute : FactAttribute
 
 public sealed class PostgresBaselineTests
 {
+    [PostgresFact]
+    public async Task Unit_of_work_rolls_back_writes_on_exception_and_nested_failure()
+    {
+        await using var db = await Sandbox.CreateAsync();
+        var work = new Society.TenantManagement.Infrastructure.Persistence.PostgresUnitOfWork(db.Data);
+
+        async Task Write(CancellationToken ct)
+        {
+            await using var lease = await work.OpenAsync(ct);
+            await using var command = new NpgsqlCommand("INSERT INTO effects VALUES (@id)", lease.Connection, lease.Transaction);
+            command.Parameters.AddWithValue("id", Guid.NewGuid());
+            await command.ExecuteNonQueryAsync(ct);
+            await lease.CommitAsync(ct);
+        }
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => work.ExecuteAsync<bool>(async ct =>
+        {
+            await Write(ct);
+            throw new InvalidOperationException("Simulated failure");
+        }, result => result, default));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => work.ExecuteAsync(async ct =>
+        {
+            await Write(ct);
+            await work.ExecuteAsync(_ => Task.FromResult(false), result => result, ct);
+            return true;
+        }, result => result, default));
+
+        await using var count = db.Data.CreateCommand("SELECT count(*) FROM effects");
+        Assert.Equal(0L, await count.ExecuteScalarAsync());
+    }
+
     internal sealed class Sandbox(NpgsqlDataSource admin, NpgsqlDataSource data, string schema) : IAsyncDisposable
     {
         public NpgsqlDataSource Data => data;
@@ -118,12 +150,12 @@ public sealed class PostgresBaselineTests
         token.Parameters.AddWithValue("id", id);
         var version = (uint)(await token.ExecuteScalarAsync())!;
         var store = new PostgresTenantProfileStore(db.Data);
-        var profile = new TenantProfile(id, "Initial", "trust", [], [], [], version);
+        var profile = TenantProfile.Restore(id, "Initial", "trust", [], [], [], version);
         var results = await Task.WhenAll(
-            store.SaveAsync(profile with { DisplayName = "First" }, default),
-            store.SaveAsync(profile with { DisplayName = "Second" }, default));
+            store.SaveAsync(TenantProfile.Restore(id, "First", "trust", [], [], [], version), default),
+            store.SaveAsync(TenantProfile.Restore(id, "Second", "trust", [], [], [], version), default));
         Assert.Single(results.Where(x => x));
-        Assert.False(await store.SaveAsync(profile with { DisplayName = "Stale" }, default));
+        Assert.False(await store.SaveAsync(TenantProfile.Restore(id, "Stale", "trust", [], [], [], version), default));
     }
 
     [PostgresFact]

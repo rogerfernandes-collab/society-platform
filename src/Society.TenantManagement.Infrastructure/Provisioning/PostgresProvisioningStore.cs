@@ -1,13 +1,17 @@
+using Society.TenantManagement.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Society.TenantManagement.Infrastructure.Directory;
 using Npgsql;
+using Society.TenantManagement.Domain.Tenants;
 using Society.TenantManagement.Application.Provisioning;
 
 namespace Society.TenantManagement.Infrastructure.Provisioning;
 
-internal sealed class PostgresProvisioningStore(NpgsqlDataSource dataSource) : IProvisioningStore
+internal sealed class PostgresProvisioningStore(NpgsqlDataSource dataSource, PostgresUnitOfWork? unitOfWork = null) : IProvisioningStore
 {
+    private readonly PostgresUnitOfWork work = unitOfWork ?? new(dataSource);
+
     public async Task<IProvisioningLease?> ClaimAsync(Guid messageId, CancellationToken ct)
     {
         var connection = await dataSource.OpenConnectionAsync(ct);
@@ -47,14 +51,18 @@ internal sealed class PostgresProvisioningStore(NpgsqlDataSource dataSource) : I
 
     public async Task<bool> SetDisabledAsync(Guid tenantId, bool disabled, uint version, CancellationToken ct)
     {
-        await using var connection = await dataSource.OpenConnectionAsync(ct);
-        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await using var lease = await work.OpenAsync(ct);
+        var connection = lease.Connection;
+        var transaction = lease.Transaction;
         await using var db = new TenantDbContext(connection);
         await db.Database.UseTransactionAsync(transaction, ct);
         var row = await db.Tenants.SingleOrDefaultAsync(t => t.TenantId == tenantId, ct);
-        if (row is null || row.Version != version || (disabled ? row.TenantStatusId is not (1 or 2) : row.TenantStatusId != 3)) return false;
+        if (row is null || row.Version != version) return false;
+        var tenant = Tenant.Restore(row.TenantId, (TenantStatus)row.TenantStatusId, (TenantProvisioningStatus)row.AccountingProvisioningState, row.Version);
+        try { tenant.SetDisabled(disabled); }
+        catch (TenantTransitionException) { return false; }
         db.Entry(row).Property(t => t.Version).OriginalValue = version;
-        row.TenantStatusId = disabled ? (short)3 : row.AccountingProvisioningState == 2 ? (short)2 : (short)1;
+        row.TenantStatusId = (short)tenant.Status;
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { return false; }
         if (!disabled)
@@ -66,20 +74,24 @@ internal sealed class PostgresProvisioningStore(NpgsqlDataSource dataSource) : I
             reset.Parameters.AddWithValue("tenant", tenantId);
             await reset.ExecuteNonQueryAsync(ct);
         }
-        await transaction.CommitAsync(ct);
+        await lease.CommitAsync(ct);
         return true;
     }
 
     public async Task<bool> RetryAsync(Guid tenantId, uint version, CancellationToken ct)
     {
-        await using var connection = await dataSource.OpenConnectionAsync(ct);
-        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await using var lease = await work.OpenAsync(ct);
+        var connection = lease.Connection;
+        var transaction = lease.Transaction;
         await using var db = new TenantDbContext(connection);
         await db.Database.UseTransactionAsync(transaction, ct);
         var row = await db.Tenants.SingleOrDefaultAsync(t => t.TenantId == tenantId, ct);
-        if (row is null || row.Version != version || row.AccountingProvisioningState != 3 || row.TenantStatusId == 3) return false;
+        if (row is null || row.Version != version) return false;
+        var tenant = Tenant.Restore(row.TenantId, (TenantStatus)row.TenantStatusId, (TenantProvisioningStatus)row.AccountingProvisioningState, row.Version);
+        try { tenant.RetryProvisioning(); }
+        catch (TenantTransitionException) { return false; }
         db.Entry(row).Property(t => t.Version).OriginalValue = version;
-        row.AccountingProvisioningState = 1;
+        row.AccountingProvisioningState = (short)tenant.Provisioning;
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { return false; }
         await using var reset = new NpgsqlCommand("""
@@ -88,7 +100,7 @@ internal sealed class PostgresProvisioningStore(NpgsqlDataSource dataSource) : I
             """, connection, transaction);
         reset.Parameters.AddWithValue("tenant", tenantId);
         if (await reset.ExecuteNonQueryAsync(ct) == 0) return false;
-        await transaction.CommitAsync(ct);
+        await lease.CommitAsync(ct);
         return true;
     }
 

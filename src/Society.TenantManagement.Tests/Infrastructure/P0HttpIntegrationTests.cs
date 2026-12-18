@@ -55,6 +55,8 @@ public sealed class P0HttpIntegrationTests
         builder.Services.AddAuthorization();
         builder.Services.AddScoped<ITenantProfileStore, PostgresTenantProfileStore>();
         builder.Services.AddScoped<ITenantAccessVerifier, TestTenantAccess>();
+        builder.Services.AddScoped<Society.Infrastructure.Persistence.PostgresUnitOfWork>();
+        builder.Services.AddScoped<Society.Application.IUnitOfWork>(sp => sp.GetRequiredService<Society.Infrastructure.Persistence.PostgresUnitOfWork>());
         builder.Services.AddScoped<TenantProfileService>();
         builder.Services.AddTenantProvisioning();
         builder.Services.RemoveAll<IHostedService>();
@@ -132,7 +134,7 @@ public sealed class P0HttpIntegrationTests
         var id = Guid.NewGuid();
         var version = await SeedAsync(db, id, true);
         var store = new PostgresTenantProfileStore(db.Data);
-        var profile = new TenantProfile(id, "Changed", "trust", [],
+        var profile = TenantProfile.Restore(id, "Changed", "trust", [],
             [new("primary", "Contact", null, null)],
             [new("unknown-type", "123", "Authority", new DateOnly(2025, 1, 1))], version);
         await Assert.ThrowsAsync<InvalidOperationException>(() => store.SaveAsync(profile, default));

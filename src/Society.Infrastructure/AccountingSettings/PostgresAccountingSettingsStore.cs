@@ -1,15 +1,19 @@
+using Society.Infrastructure.Persistence;
 using Npgsql;
 using Society.Application.AccountingSettings;
 using Society.Domain.AccountingSettings;
 
 namespace Society.Infrastructure.AccountingSettings;
 
-public sealed class PostgresAccountingSettingsStore(NpgsqlDataSource dataSource) : IAccountingSettingsStore
+public sealed class PostgresAccountingSettingsStore(NpgsqlDataSource dataSource, PostgresUnitOfWork? unitOfWork = null) : IAccountingSettingsStore
 {
+    private readonly PostgresUnitOfWork work = unitOfWork ?? new(dataSource);
+
     public async Task<TenantAccountingSettings?> GetAsync(Guid tenantId, CancellationToken ct)
     {
-        await using var connection = await dataSource.OpenConnectionAsync(ct);
-        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await using var lease = await work.OpenAsync(ct);
+        var connection = lease.Connection;
+        var transaction = lease.Transaction;
         await SetTenantAsync(connection, transaction, tenantId, ct);
         // Existing tenants receive defaults on first access. The root must already exist.
         await using (var initialize = new NpgsqlCommand("""
@@ -31,17 +35,18 @@ public sealed class PostgresAccountingSettingsStore(NpgsqlDataSource dataSource)
             query.Parameters.AddWithValue("tenant", tenantId);
             await using var reader = await query.ExecuteReaderAsync(ct);
             if (await reader.ReadAsync(ct))
-                settings = new(tenantId, reader.GetInt16(0), reader.GetInt16(1), reader.GetInt16(2),
+                settings = TenantAccountingSettings.Restore(tenantId, reader.GetInt16(0), reader.GetInt16(1), reader.GetInt16(2),
                     reader.IsDBNull(3) ? null : reader.GetFieldValue<DateOnly>(3), reader.GetBoolean(4), reader.GetInt64(5));
         }
-        await transaction.CommitAsync(ct);
+        await lease.CommitAsync(ct);
         return settings;
     }
 
     public async Task<bool> TrySaveAsync(TenantAccountingSettings settings, long expectedVersion, CancellationToken ct)
     {
-        await using var connection = await dataSource.OpenConnectionAsync(ct);
-        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await using var lease = await work.OpenAsync(ct);
+        var connection = lease.Connection;
+        var transaction = lease.Transaction;
         await SetTenantAsync(connection, transaction, settings.TenantId, ct);
         await using var update = new NpgsqlCommand("""
             UPDATE tenant_accounting_settings SET financial_year_start_month=@month,
@@ -61,7 +66,7 @@ public sealed class PostgresAccountingSettingsStore(NpgsqlDataSource dataSource)
         update.Parameters.AddWithValue("locked", settings.FinancialYearLocked);
         update.Parameters.AddWithValue("version", expectedVersion);
         var changed = await update.ExecuteNonQueryAsync(ct);
-        await transaction.CommitAsync(ct);
+        await lease.CommitAsync(ct);
         return changed == 1;
     }
 

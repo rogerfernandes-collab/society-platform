@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 using Society.TenantManagement.Application.Directory;
 
@@ -8,6 +9,8 @@ public static class TenantDirectoryRegistration
 {
     public static IServiceCollection AddTenantDirectory(this IServiceCollection services)
     {
+        services.TryAddScoped<Society.TenantManagement.Infrastructure.Persistence.PostgresUnitOfWork>();
+        services.AddScoped<Society.TenantManagement.Application.IUnitOfWork>(sp => sp.GetRequiredService<Society.TenantManagement.Infrastructure.Persistence.PostgresUnitOfWork>());
         services.AddScoped<ITenantDirectoryStore, PostgresTenantDirectoryStore>();
         services.AddScoped<TenantDirectoryService>();
         return services;

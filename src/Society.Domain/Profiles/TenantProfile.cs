@@ -3,7 +3,39 @@ namespace Society.Domain.Profiles;
 public sealed record ProfileAddress(string AddressKind, string AddressLine1, string? AddressLine2, string City, string State, string PostalCode, string? Country);
 public sealed record ProfileContact(string ContactKind, string Name, string? Email, string? Phone);
 public sealed record ProfileRegistration(string RegistrationType, string RegistrationNumber, string RegisteringAuthority, DateOnly RegistrationDate, string? RegistrationTypeName = null);
-public sealed record TenantProfile(Guid TenantId, string DisplayName, string EntityType, IReadOnlyList<ProfileAddress> Addresses, IReadOnlyList<ProfileContact> Contacts, IReadOnlyList<ProfileRegistration> Registrations, uint Version = 0);
+public sealed class ProfileValidationException(string message) : Exception(message);
+
+public sealed class TenantProfile
+{
+    public Guid TenantId { get; private set; }
+    public string DisplayName { get; private set; } = "";
+    public string EntityType { get; private set; } = "";
+    public IReadOnlyList<ProfileAddress> Addresses { get; private set; } = [];
+    public IReadOnlyList<ProfileContact> Contacts { get; private set; } = [];
+    public IReadOnlyList<ProfileRegistration> Registrations { get; private set; } = [];
+    public uint Version { get; private set; }
+
+    private TenantProfile() { }
+
+    // Rehydrate persisted profiles, including the initially incomplete provisioned profile.
+    public static TenantProfile Restore(Guid tenantId, string name, string type, IReadOnlyList<ProfileAddress> addresses,
+        IReadOnlyList<ProfileContact> contacts, IReadOnlyList<ProfileRegistration> registrations, uint version)
+    {
+        if (tenantId == Guid.Empty || !TenantProfilePolicy.IsValidIdentity(name, type))
+            throw new ProfileValidationException("Invalid profile identity.");
+        return new TenantProfile { TenantId = tenantId, DisplayName = name.Trim(), EntityType = type.Trim().ToLowerInvariant(),
+            Addresses = Array.AsReadOnly(addresses.ToArray()), Contacts = Array.AsReadOnly(contacts.ToArray()),
+            Registrations = Array.AsReadOnly(registrations.ToArray()), Version = version };
+    }
+
+    public static TenantProfile Update(Guid tenantId, string? name, string? type, IReadOnlyList<ProfileAddress> addresses,
+        IReadOnlyList<ProfileContact> contacts, IReadOnlyList<ProfileRegistration> registrations, uint version)
+    {
+        if (version == 0 || !TenantProfilePolicy.IsValid(name, type, addresses, contacts, registrations))
+            throw new ProfileValidationException("Invalid profile details or version.");
+        return Restore(tenantId, name!, type!, addresses, contacts, registrations, version);
+    }
+}
 
 public static class TenantProfilePolicy
 {

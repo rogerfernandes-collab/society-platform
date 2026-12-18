@@ -1,3 +1,4 @@
+using Society.TenantManagement.Infrastructure.Persistence;
 using Society.TenantManagement.Infrastructure.Identity;
 using Society.TenantManagement.Infrastructure.Provisioning;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,8 +20,10 @@ public static class TenantUserAdministrationServiceCollectionExtensions
     }
 }
 
-internal sealed class PostgresTenantUserAdministrationStore(NpgsqlDataSource dataSource, InitialPasswordProtector protector) : ITenantUserAdministrationStore
+internal sealed class PostgresTenantUserAdministrationStore(NpgsqlDataSource dataSource, InitialPasswordProtector protector, PostgresUnitOfWork? unitOfWork = null) : ITenantUserAdministrationStore
 {
+    private readonly PostgresUnitOfWork work = unitOfWork ?? new(dataSource);
+
     public async Task<bool> IsTenantAdminAsync(Guid tenantId, string subject, CancellationToken ct)
     {
         await using var command = dataSource.CreateCommand("""
@@ -62,7 +65,7 @@ internal sealed class PostgresTenantUserAdministrationStore(NpgsqlDataSource dat
 
     public async Task<OperationResult> CreateInvitationAsync(Guid tenantId, string actor, InvitationInput input, CancellationToken ct)
     {
-        await using var c = await dataSource.OpenConnectionAsync(ct); await using var tx = await c.BeginTransactionAsync(ct); await Lock(c, tx, tenantId, ct);
+        await using var lease = await work.OpenAsync(ct); var c = lease.Connection; var tx = lease.Transaction; await Lock(c, tx, tenantId, ct);
         if (!await IsAdmin(c, tx, tenantId, actor, ct)) return OperationResult.Fail("forbidden");
         await using (var exists = new NpgsqlCommand("SELECT EXISTS (SELECT 1 FROM tenant_memberships m JOIN membership_statuses ms USING (membership_status_id) WHERE m.tenant_id=@tenant_id AND lower(m.email)=@email AND ms.grants_access)", c, tx))
         { exists.Parameters.AddWithValue("tenant_id", tenantId); exists.Parameters.AddWithValue("email", input.Email!); if ((bool)(await exists.ExecuteScalarAsync(ct) ?? false)) return OperationResult.Fail("active_member"); }
@@ -85,18 +88,18 @@ internal sealed class PostgresTenantUserAdministrationStore(NpgsqlDataSource dat
             job.Parameters.AddWithValue("password", encrypted);
             await job.ExecuteNonQueryAsync(ct);
         }
-        await tx.CommitAsync(ct); return OperationResult.Ok(new TenantInvitationSummary(id, input.Email!, input.AccessLevel!, input.IsTenantAdmin, "pending", DateTimeOffset.UtcNow, null, input.IsTenantAdmin ? null : "pending"));
+        await lease.CommitAsync(ct); return OperationResult.Ok(new TenantInvitationSummary(id, input.Email!, input.AccessLevel!, input.IsTenantAdmin, "pending", DateTimeOffset.UtcNow, null, input.IsTenantAdmin ? null : "pending"));
     }
 
     public async Task<OperationResult> RevokeInvitationAsync(Guid tenantId, Guid invitationId, string actor, CancellationToken ct)
     {
-        await using var c = await dataSource.OpenConnectionAsync(ct); await using var tx = await c.BeginTransactionAsync(ct); await Lock(c, tx, tenantId, ct);
+        await using var lease = await work.OpenAsync(ct); var c = lease.Connection; var tx = lease.Transaction; await Lock(c, tx, tenantId, ct);
         if (!await IsAdmin(c, tx, tenantId, actor, ct)) return OperationResult.Fail("forbidden");
         await using var cmd = new NpgsqlCommand("UPDATE tenant_invitations SET invitation_state=(SELECT invitation_status_id FROM invitation_statuses WHERE code='revoked') WHERE tenant_id=@tenant_id AND invitation_id=@id AND invitation_state=(SELECT invitation_status_id FROM invitation_statuses WHERE code='pending')", c, tx);
         cmd.Parameters.AddWithValue("tenant_id", tenantId); cmd.Parameters.AddWithValue("id", invitationId); if (await cmd.ExecuteNonQueryAsync(ct) == 0) return OperationResult.Fail("not_found");
         await using (var clear = new NpgsqlCommand("UPDATE identity_provisioning_outbox SET encrypted_password=NULL, failed_at=now() WHERE invitation_id=@id", c, tx))
         { clear.Parameters.AddWithValue("id", invitationId); await clear.ExecuteNonQueryAsync(ct); }
-        await tx.CommitAsync(ct); return OperationResult.Ok();
+        await lease.CommitAsync(ct); return OperationResult.Ok();
     }
 
     public Task<OperationResult> UpdateMembershipAsync(Guid tenantId, string identitySubject, string actor, MembershipInput input, CancellationToken ct) => ChangeMembership(tenantId, identitySubject, actor, input, false, false, ct);
@@ -105,7 +108,7 @@ internal sealed class PostgresTenantUserAdministrationStore(NpgsqlDataSource dat
 
     private async Task<OperationResult> ChangeMembership(Guid tenantId, string target, string actor, MembershipInput? input, bool deactivate, bool reactivate, CancellationToken ct)
     {
-        await using var c = await dataSource.OpenConnectionAsync(ct); await using var tx = await c.BeginTransactionAsync(ct); await Lock(c, tx, tenantId, ct);
+        await using var lease = await work.OpenAsync(ct); var c = lease.Connection; var tx = lease.Transaction; await Lock(c, tx, tenantId, ct);
         if (!await IsAdmin(c, tx, tenantId, actor, ct)) return OperationResult.Fail("forbidden");
         bool isAdmin;
         await using (var cmd = new NpgsqlCommand("SELECT m.tenant_admin FROM tenant_memberships m JOIN membership_statuses ms USING(membership_status_id) WHERE m.tenant_id=@tenant_id AND m.identity_subject=@target AND ms.code=@status", c, tx))
@@ -118,7 +121,7 @@ internal sealed class PostgresTenantUserAdministrationStore(NpgsqlDataSource dat
                 : "UPDATE tenant_memberships m SET access_level_id=al.access_level_id, tenant_admin=@admin, updated_at=now() FROM tenant_access_levels al WHERE m.tenant_id=@tenant_id AND m.identity_subject=@target AND al.code=@access";
         await using (var cmd = new NpgsqlCommand(sql, c, tx))
         { cmd.Parameters.AddWithValue("tenant_id", tenantId); cmd.Parameters.AddWithValue("target", target); if (deactivate) cmd.Parameters.AddWithValue("actor", actor); if (input is not null) { cmd.Parameters.AddWithValue("admin", input.IsTenantAdmin); cmd.Parameters.AddWithValue("access", input.AccessLevel!); } await cmd.ExecuteNonQueryAsync(ct); }
-        await tx.CommitAsync(ct); return OperationResult.Ok();
+        await lease.CommitAsync(ct); return OperationResult.Ok();
     }
 
     private static async Task<int> CountAdmins(NpgsqlConnection c, NpgsqlTransaction tx, Guid tenant, CancellationToken ct)

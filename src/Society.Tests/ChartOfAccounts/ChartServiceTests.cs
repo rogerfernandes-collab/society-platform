@@ -37,7 +37,7 @@ public sealed class ChartServiceTests
     [Fact]
     public async Task Write_users_can_read_but_cannot_manage_chart()
     {
-        var store = new Store(); var service = new ChartService(new Access(false), store);
+        var store = new Store(); var service = new ChartService(new Access(false), store, global::Society.Tests.TestUnitOfWork.Instance);
         var tenant = Guid.NewGuid();
         Assert.Equal(ChartResult.Success, (await service.GetAsync(tenant, "", default)).Result);
         Assert.Equal(ChartResult.Forbidden, (await service.SaveAsync(tenant, null, "", Valid, default)).Result);
@@ -50,8 +50,8 @@ public sealed class ChartServiceTests
     public async Task Rejects_unauthorized_and_invalid_changes()
     {
         var store = new Store();
-        Assert.Equal(ChartResult.Forbidden, (await new ChartService(new Access(null), store).GetAsync(Guid.NewGuid(), "", default)).Result);
-        var service = new ChartService(new Access(true), store);
+        Assert.Equal(ChartResult.Forbidden, (await new ChartService(new Access(null), store, global::Society.Tests.TestUnitOfWork.Instance).GetAsync(Guid.NewGuid(), "", default)).Result);
+        var service = new ChartService(new Access(true), store, global::Society.Tests.TestUnitOfWork.Instance);
         Assert.Equal(ChartResult.Invalid, (await service.SaveAsync(Guid.NewGuid(), null, "", Valid with { IsActive = false }, default)).Result);
         Assert.Equal(ChartResult.Invalid, await service.SaveDefaultAsync(Guid.NewGuid(), "TRANSFER", "allocation", "", null, default));
         Assert.Equal(0, store.Writes);
@@ -60,7 +60,7 @@ public sealed class ChartServiceTests
     [Fact]
     public async Task Admin_can_save_a_valid_account_and_default()
     {
-        var store = new Store(); var service = new ChartService(new Access(true), store);
+        var store = new Store(); var service = new ChartService(new Access(true), store, global::Society.Tests.TestUnitOfWork.Instance);
         Assert.Equal(ChartResult.Success, (await service.SaveAsync(Guid.NewGuid(), null, "", Valid, default)).Result);
         Assert.Equal(ChartResult.Success, await service.SaveDefaultAsync(Guid.NewGuid(), "income", "settlement", "", Guid.NewGuid(), default));
         Assert.Equal(2, store.Writes);

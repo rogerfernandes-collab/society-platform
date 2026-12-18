@@ -14,6 +14,8 @@ var connectionString = builder.Configuration.GetConnectionString("Accounting")
     ?? throw new InvalidOperationException("Accounting connection string is required.");
 builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connectionString));
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<Society.Infrastructure.Persistence.PostgresUnitOfWork>();
+builder.Services.AddScoped<Society.Application.IUnitOfWork>(sp => sp.GetRequiredService<Society.Infrastructure.Persistence.PostgresUnitOfWork>());
 builder.Services.AddScoped<IAccountingSettingsStore, PostgresAccountingSettingsStore>();
 builder.Services.AddScoped<AccountingSettingsService>();
 builder.Services.AddScoped<IChartStore, PostgresChartStore>();

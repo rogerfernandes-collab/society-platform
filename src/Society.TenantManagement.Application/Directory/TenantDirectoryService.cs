@@ -17,7 +17,7 @@ public interface ITenantDirectoryStore
     Task<TenantAccess?> GetAccessAsync(Guid tenantId, string subject, CancellationToken ct);
 }
 
-public sealed class TenantDirectoryService(ITenantDirectoryStore store, IProductAdminAccess productAdmin)
+public sealed class TenantDirectoryService(ITenantDirectoryStore store, IProductAdminAccess productAdmin, IUnitOfWork work)
 {
     public Task<bool> IsProductAdminAsync(string subject, CancellationToken ct) => productAdmin.IsAllowedAsync(subject, ct);
 
@@ -35,14 +35,14 @@ public sealed class TenantDirectoryService(ITenantDirectoryStore store, IProduct
         var email = TenantUserPolicies.NormalizeEmail(request.InitialAdminEmail);
         if (string.IsNullOrWhiteSpace(name) || name.Length > 160 || type is not ("trust" or "society") || email is null)
             throw new ArgumentException("Provide a tenant name, Trust/Society type, and valid initial administrator email.");
-        return await store.CreateAsync(name, type, email, subject, ct);
+        return await work.ExecuteAsync(token => store.CreateAsync(name, type, email, subject, token), _ => true, ct);
     }
 
     public Task<IReadOnlyList<TenantMembershipSummary>> ListMembershipsAsync(string subject, CancellationToken ct) =>
         store.ListMembershipsAsync(subject, ct);
 
     public Task<IReadOnlyList<Guid>> AcceptInvitationsAsync(string subject, string? verifiedEmail, CancellationToken ct) =>
-        store.AcceptInvitationsAsync(subject, verifiedEmail, ct);
+        work.ExecuteAsync(token => store.AcceptInvitationsAsync(subject, verifiedEmail, token), _ => true, ct);
 
     public Task<TenantAccess?> GetAccessAsync(Guid tenantId, string subject, CancellationToken ct) =>
         store.GetAccessAsync(tenantId, subject, ct);

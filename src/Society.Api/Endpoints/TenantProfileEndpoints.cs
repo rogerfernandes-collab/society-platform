@@ -35,12 +35,12 @@ public static class TenantProfileEndpoints
         }).RequireAuthorization();
 
         endpoints.MapPut("/internal/tenants/{tenantId:guid}/provision", async (
-            Guid tenantId, ProvisionTenantRequest request, ClaimsPrincipal user, IConfiguration config, ITenantProfileStore store, CancellationToken ct) =>
+            Guid tenantId, ProvisionTenantRequest request, ClaimsPrincipal user, IConfiguration config, TenantProfileService service, CancellationToken ct) =>
         {
             var clientId = config["Provisioning:AllowedClientId"];
             if (string.IsNullOrWhiteSpace(clientId) || user.FindFirstValue("azp") != clientId) return Results.Forbid();
             if (request.MessageId == Guid.Empty || !TenantProfilePolicy.IsValidIdentity(request.Name, request.EntityType)) return Results.BadRequest();
-            await store.ProvisionAsync(request.MessageId, tenantId, request.Name.Trim(), request.EntityType.Trim().ToLowerInvariant(), ct);
+            await service.ProvisionAsync(request.MessageId, tenantId, request.Name.Trim(), request.EntityType.Trim().ToLowerInvariant(), ct);
             return Results.NoContent();
         }).RequireAuthorization();
         return endpoints;

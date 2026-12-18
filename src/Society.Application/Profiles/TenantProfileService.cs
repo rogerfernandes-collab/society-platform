@@ -18,8 +18,11 @@ public interface ITenantProfileStore
     Task ProvisionAsync(Guid messageId, Guid tenantId, string name, string entityType, CancellationToken ct);
 }
 
-public sealed class TenantProfileService(ITenantAccessVerifier access, ITenantProfileStore store)
+public sealed class TenantProfileService(ITenantAccessVerifier access, ITenantProfileStore store, IUnitOfWork work)
 {
+    public Task<bool> ProvisionAsync(Guid messageId, Guid tenantId, string name, string entityType, CancellationToken ct) =>
+        work.ExecuteAsync(async token => { await store.ProvisionAsync(messageId, tenantId, name, entityType, token); return true; }, result => result, ct);
+
     public async Task<(ProfileResult Result, TenantProfile? Profile)> GetAsync(Guid tenantId, string authorization, CancellationToken ct)
     {
         if (await access.VerifyAsync(tenantId, authorization, ct) is null) return (ProfileResult.Forbidden, null);
@@ -35,7 +38,8 @@ public sealed class TenantProfileService(ITenantAccessVerifier access, ITenantPr
         var registrations = input.Registrations ?? [];
         if (!TenantProfilePolicy.IsValid(input.DisplayName, input.EntityType, addresses, contacts, registrations)) return ProfileResult.Invalid;
         if (input.Version == 0) return ProfileResult.Conflict;
-        var saved = await store.SaveAsync(new(tenantId, input.DisplayName!.Trim(), input.EntityType!.Trim().ToLowerInvariant(), addresses, contacts, registrations, input.Version), ct);
+        var profile = TenantProfile.Update(tenantId, input.DisplayName, input.EntityType, addresses, contacts, registrations, input.Version);
+        var saved = await work.ExecuteAsync(token => store.SaveAsync(profile, token), result => result, ct);
         return saved ? ProfileResult.Success : ProfileResult.Conflict;
     }
 }

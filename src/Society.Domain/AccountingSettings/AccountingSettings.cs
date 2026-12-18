@@ -1,9 +1,36 @@
 namespace Society.Domain.AccountingSettings;
 
-public sealed record TenantAccountingSettings(
-    Guid TenantId, int FinancialYearStartMonth, int FinancialYearStartDay,
-    int AmountDecimalPlaces, DateOnly? CommencedFinancialYearStart,
-    bool FinancialYearLocked, long Version);
+public sealed class AccountingSettingsException(string message) : Exception(message);
+
+public sealed class TenantAccountingSettings
+{
+    public Guid TenantId { get; private set; }
+    public int FinancialYearStartMonth { get; private set; }
+    public int FinancialYearStartDay { get; private set; }
+    public int AmountDecimalPlaces { get; private set; }
+    public DateOnly? CommencedFinancialYearStart { get; private set; }
+    public bool FinancialYearLocked { get; private set; }
+    public long Version { get; private set; }
+
+    private TenantAccountingSettings() { }
+
+    public static TenantAccountingSettings Restore(Guid tenantId, int month, int day, int precision,
+        DateOnly? commenced, bool locked, long version)
+    {
+        if (tenantId == Guid.Empty || !FinancialYear.IsValidStart(month, day) || !FinancialYear.IsValidPrecision(precision) || version < 1)
+            throw new AccountingSettingsException("Invalid accounting settings.");
+        return new TenantAccountingSettings { TenantId = tenantId, FinancialYearStartMonth = month,
+            FinancialYearStartDay = day, AmountDecimalPlaces = precision, CommencedFinancialYearStart = commenced,
+            FinancialYearLocked = locked, Version = version };
+    }
+
+    public TenantAccountingSettings Revise(int month, int day, int precision, DateOnly? commenced, bool lockYear)
+    {
+        if (!FinancialYear.CanChangeStart(this, month, day) || !FinancialYear.IsValidPrecision(precision))
+            throw new AccountingSettingsException("Invalid or locked financial year settings.");
+        return Restore(TenantId, month, day, precision, commenced, FinancialYearLocked || lockYear, checked(Version + 1));
+    }
+}
 
 public static class FinancialYear
 {

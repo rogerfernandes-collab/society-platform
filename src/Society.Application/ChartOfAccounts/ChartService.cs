@@ -21,7 +21,7 @@ public interface IChartStore
     Task<ChartResult> SaveDefaultAsync(Guid tenant, string type, string role, Guid? accountId, CancellationToken ct);
 }
 
-public sealed class ChartService(ITenantAccessVerifier access, IChartStore store)
+public sealed class ChartService(ITenantAccessVerifier access, IChartStore store, IUnitOfWork work)
 {
     public async Task<(ChartResult Result, ChartView? Chart)> GetAsync(Guid tenant, string auth, CancellationToken ct)
     {
@@ -37,12 +37,12 @@ public sealed class ChartService(ITenantAccessVerifier access, IChartStore store
         if (!ChartPolicy.ValidCode(code) || !ChartPolicy.ValidName(name) || string.IsNullOrWhiteSpace(input.Classification)
             || string.IsNullOrWhiteSpace(input.ReportGroup) || (id.HasValue && input.Version < 1) || (!input.IsActive && input.IsPostable))
             return (ChartResult.Invalid, null);
-        return await store.SaveAsync(tenant, id, input with { Code = code, Name = name }, ct);
+        return await work.ExecuteAsync(token => store.SaveAsync(tenant, id, input with { Code = code, Name = name }, token), result => result.Result == ChartResult.Success, ct);
     }
 
     public async Task<ChartResult> DeleteAsync(Guid tenant, Guid id, string auth, long version, CancellationToken ct) =>
         await access.VerifyAsync(tenant, auth, ct) is not { IsTenantAdmin: true } ? ChartResult.Forbidden :
-        version < 1 ? ChartResult.Invalid : await store.DeleteAsync(tenant, id, version, ct);
+        version < 1 ? ChartResult.Invalid : await work.ExecuteAsync(token => store.DeleteAsync(tenant, id, version, token), result => result == ChartResult.Success, ct);
 
     public async Task<ChartResult> SaveDefaultAsync(Guid tenant, string type, string role, string auth, Guid? accountId, CancellationToken ct)
     {
@@ -51,6 +51,6 @@ public sealed class ChartService(ITenantAccessVerifier access, IChartStore store
         if (type is not ("INCOME" or "EXPENSE" or "TRANSFER") || role is not ("settlement" or "allocation" or "destination")
             || (type == "TRANSFER" && role == "allocation") || (type != "TRANSFER" && role == "destination"))
             return ChartResult.Invalid;
-        return await store.SaveDefaultAsync(tenant, type, role, accountId, ct);
+        return await work.ExecuteAsync(token => store.SaveDefaultAsync(tenant, type, role, accountId, token), result => result == ChartResult.Success, ct);
     }
 }

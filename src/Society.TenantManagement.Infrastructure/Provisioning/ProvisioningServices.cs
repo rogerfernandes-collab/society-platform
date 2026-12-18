@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Net.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -13,6 +14,8 @@ public static class ProvisioningServices
 {
     public static IServiceCollection AddTenantProvisioning(this IServiceCollection services)
     {
+        services.TryAddScoped<Society.TenantManagement.Infrastructure.Persistence.PostgresUnitOfWork>();
+        services.AddScoped<Society.TenantManagement.Application.IUnitOfWork>(sp => sp.GetRequiredService<Society.TenantManagement.Infrastructure.Persistence.PostgresUnitOfWork>());
         services.AddScoped<IProvisioningStore, PostgresProvisioningStore>();
         services.AddScoped<IProductAdminAccess, PostgresProductAdminAccess>();
         services.AddScoped<TenantLifecycleService>();
@@ -22,6 +25,8 @@ public static class ProvisioningServices
 
     public static IServiceCollection AddProvisioningProcessing(this IServiceCollection services)
     {
+        services.TryAddScoped<Society.TenantManagement.Infrastructure.Persistence.PostgresUnitOfWork>();
+        services.AddScoped<Society.TenantManagement.Application.IUnitOfWork>(sp => sp.GetRequiredService<Society.TenantManagement.Infrastructure.Persistence.PostgresUnitOfWork>());
         services.AddScoped<IProvisioningStore, PostgresProvisioningStore>();
         services.AddScoped<TenantProvisioningService>();
         services.AddHttpClient<IAccountingTenantProvisioner, AccountingTenantProvisioner>(client =>

@@ -172,7 +172,7 @@ public sealed class TenantUserAdministrationServiceTests
         Assert.Equal(isAdmin ? 1 : 0, store.ReactivateCalls);
     }
 
-    private static TenantUserAdministrationService NewService(FakeStore store) => new(store);
+    private static TenantUserAdministrationService NewService(FakeStore store) => new(store, new TestUnitOfWork());
 
     private sealed class FakeStore : ITenantUserAdministrationStore
     {

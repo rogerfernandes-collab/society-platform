@@ -1,3 +1,4 @@
+using Society.Infrastructure.Persistence;
 using Npgsql;
 using Society.Application.OpeningBalances;
 using Society.Domain.AccountingSettings;
@@ -5,8 +6,10 @@ using Society.Domain.OpeningBalances;
 
 namespace Society.Infrastructure.OpeningBalances;
 
-public sealed class PostgresOpeningBalanceStore(NpgsqlDataSource dataSource) : IOpeningBalanceStore
+public sealed class PostgresOpeningBalanceStore(NpgsqlDataSource dataSource, PostgresUnitOfWork? unitOfWork = null) : IOpeningBalanceStore
 {
+    private readonly PostgresUnitOfWork work = unitOfWork ?? new(dataSource);
+
     private static async Task SetTenant(NpgsqlConnection c, NpgsqlTransaction tx, Guid tenant, CancellationToken ct)
     {
         await using var cmd = new NpgsqlCommand("SELECT set_config('app.tenant_id',@tenant,true)",c,tx);
@@ -38,18 +41,20 @@ public sealed class PostgresOpeningBalanceStore(NpgsqlDataSource dataSource) : I
 
     public async Task<OpeningJournal?> GetAsync(Guid tenant, DateOnly start, CancellationToken ct)
     {
-        await using var c = await dataSource.OpenConnectionAsync(ct);
-        await using var tx = await c.BeginTransactionAsync(ct);
+        await using var lease = await work.OpenAsync(ct);
+        var c = lease.Connection;
+        var tx = lease.Transaction;
         await SetTenant(c,tx,tenant,ct);
         var result = await Read(c,tx,tenant,start,ct);
-        await tx.CommitAsync(ct); return result;
+        await lease.CommitAsync(ct); return result;
     }
 
     public async Task<(OpeningResult Result, OpeningJournal? Journal)> PostAsync(Guid tenant, OpeningRequest input,
         DateOnly expectedStart, CancellationToken ct)
     {
-        await using var c = await dataSource.OpenConnectionAsync(ct);
-        await using var tx = await c.BeginTransactionAsync(ct);
+        await using var lease = await work.OpenAsync(ct);
+        var c = lease.Connection;
+        var tx = lease.Transaction;
         await SetTenant(c,tx,tenant,ct);
         // Same lock as chart changes. Settings updates serialize on the settings row.
         await using (var cmd = new NpgsqlCommand("SELECT pg_advisory_xact_lock(hashtextextended(@tenant,37))",c,tx))
@@ -109,7 +114,7 @@ public sealed class PostgresOpeningBalanceStore(NpgsqlDataSource dataSource) : I
             """,c,tx))
         { cmd.Parameters.AddWithValue("tenant",tenant); await cmd.ExecuteNonQueryAsync(ct); }
         var journal = await Read(c,tx,tenant,expectedStart,ct);
-        await tx.CommitAsync(ct);
+        await lease.CommitAsync(ct);
         return (OpeningResult.Success,journal);
     }
 }

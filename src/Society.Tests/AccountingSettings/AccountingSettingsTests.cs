@@ -9,7 +9,7 @@ public sealed class AccountingSettingsTests
 {
     private static readonly Guid Tenant = Guid.NewGuid();
     private static readonly TimeProvider Clock = new FixedClock(new DateTimeOffset(2026, 12, 16, 0, 0, 0, TimeSpan.Zero));
-    private static readonly TenantAccountingSettings Initial = new(Tenant, 4, 1, 2, null, false, 1);
+    private static readonly TenantAccountingSettings Initial = TenantAccountingSettings.Restore(Tenant, 4, 1, 2, null, false, 1);
     private static readonly AccountingSettingsUpdate Update = new(4, 1, 2, false, false, 1);
 
     [Theory]
@@ -42,7 +42,7 @@ public sealed class AccountingSettingsTests
     public async Task Read_requires_membership()
     {
         var store = new Store();
-        var result = await new AccountingSettingsService(new Access(null), store, Clock).GetAsync(Tenant, "token", default);
+        var result = await new AccountingSettingsService(new Access(null), store, Clock, global::Society.Tests.TestUnitOfWork.Instance).GetAsync(Tenant, "token", default);
         Assert.Equal(SettingsResult.Forbidden, result.Result);
         Assert.Equal(0, store.Reads);
     }
@@ -51,7 +51,7 @@ public sealed class AccountingSettingsTests
     public async Task Only_admin_can_save()
     {
         var store = new Store();
-        var result = await new AccountingSettingsService(new Access(new(false)), store, Clock).SaveAsync(Tenant, "token", Update, default);
+        var result = await new AccountingSettingsService(new Access(new(false)), store, Clock, global::Society.Tests.TestUnitOfWork.Instance).SaveAsync(Tenant, "token", Update, default);
         Assert.Equal(SettingsResult.Forbidden, result.Result);
         Assert.Equal(0, store.Reads);
     }
@@ -62,7 +62,7 @@ public sealed class AccountingSettingsTests
     public async Task Invalid_values_do_not_save(int month, int day, int precision)
     {
         var store = new Store();
-        var result = await new AccountingSettingsService(new Access(new(true)), store, Clock)
+        var result = await new AccountingSettingsService(new Access(new(true)), store, Clock, global::Society.Tests.TestUnitOfWork.Instance)
             .SaveAsync(Tenant, "token", Update with { FinancialYearStartMonth = month, FinancialYearStartDay = day, AmountDecimalPlaces = precision }, default);
         Assert.Equal(SettingsResult.Invalid, result.Result);
         Assert.Equal(0, store.Saves);
@@ -72,7 +72,7 @@ public sealed class AccountingSettingsTests
     public async Task Save_can_lock_and_marks_commencement_for_current_year()
     {
         var store = new Store();
-        var result = await new AccountingSettingsService(new Access(new(true)), store, Clock)
+        var result = await new AccountingSettingsService(new Access(new(true)), store, Clock, global::Society.Tests.TestUnitOfWork.Instance)
             .SaveAsync(Tenant, "token", Update with { AmountDecimalPlaces = 4, CommencedThisFinancialYear = true, LockFinancialYear = true }, default);
         Assert.Equal(SettingsResult.Success, result.Result);
         Assert.True(result.Settings!.FinancialYearLocked);
@@ -85,8 +85,8 @@ public sealed class AccountingSettingsTests
     [Fact]
     public async Task Locked_start_cannot_change_or_be_unlocked()
     {
-        var store = new Store { Current = Initial with { FinancialYearLocked = true } };
-        var service = new AccountingSettingsService(new Access(new(true)), store, Clock);
+        var store = new Store { Current = TenantAccountingSettings.Restore(Tenant, 4, 1, 2, null, true, 1) };
+        var service = new AccountingSettingsService(new Access(new(true)), store, Clock, global::Society.Tests.TestUnitOfWork.Instance);
         Assert.Equal(SettingsResult.Locked, (await service.SaveAsync(Tenant, "token", Update with { FinancialYearStartMonth = 1 }, default)).Result);
         var result = await service.SaveAsync(Tenant, "token", Update with { AmountDecimalPlaces = 4 }, default);
         Assert.True(result.Settings!.FinancialYearLocked);
@@ -96,7 +96,7 @@ public sealed class AccountingSettingsTests
     public async Task Stale_or_racing_edits_conflict()
     {
         var store = new Store { Race = true };
-        var service = new AccountingSettingsService(new Access(new(true)), store, Clock);
+        var service = new AccountingSettingsService(new Access(new(true)), store, Clock, global::Society.Tests.TestUnitOfWork.Instance);
         Assert.Equal(SettingsResult.Conflict, (await service.SaveAsync(Tenant, "token", Update with { Version = 2 }, default)).Result);
         Assert.Equal(SettingsResult.Conflict, (await service.SaveAsync(Tenant, "token", Update, default)).Result);
     }
@@ -104,8 +104,8 @@ public sealed class AccountingSettingsTests
     [Fact]
     public async Task Commencement_does_not_repeat_in_later_years()
     {
-        var store = new Store { Current = Initial with { CommencedFinancialYearStart = new DateOnly(2025, 4, 1) } };
-        var result = await new AccountingSettingsService(new Access(new(false)), store, Clock).GetAsync(Tenant, "token", default);
+        var store = new Store { Current = TenantAccountingSettings.Restore(Tenant, 4, 1, 2, new DateOnly(2025, 4, 1), false, 1) };
+        var result = await new AccountingSettingsService(new Access(new(false)), store, Clock, global::Society.Tests.TestUnitOfWork.Instance).GetAsync(Tenant, "token", default);
         Assert.False(result.Settings!.CommencedThisFinancialYear);
     }
 

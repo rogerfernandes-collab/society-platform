@@ -18,7 +18,7 @@ public interface IAccountingSettingsStore
     Task<bool> TrySaveAsync(TenantAccountingSettings settings, long expectedVersion, CancellationToken ct);
 }
 
-public sealed class AccountingSettingsService(ITenantAccessVerifier access, IAccountingSettingsStore store, TimeProvider clock)
+public sealed class AccountingSettingsService(ITenantAccessVerifier access, IAccountingSettingsStore store, TimeProvider clock, IUnitOfWork work)
 {
     public async Task<(SettingsResult Result, AccountingSettingsView? Settings)> GetAsync(Guid tenantId, string authorization, CancellationToken ct)
     {
@@ -43,17 +43,11 @@ public sealed class AccountingSettingsService(ITenantAccessVerifier access, IAcc
 
         var today = FinancialYear.TodayInIndia(clock);
         var start = FinancialYear.StartContaining(today, input.FinancialYearStartMonth, input.FinancialYearStartDay);
-        var updated = current with
-        {
-            FinancialYearStartMonth = input.FinancialYearStartMonth,
-            FinancialYearStartDay = input.FinancialYearStartDay,
-            AmountDecimalPlaces = input.AmountDecimalPlaces,
-            CommencedFinancialYearStart = input.CommencedThisFinancialYear ? start :
-                current.CommencedFinancialYearStart is { } previous && previous < start ? previous : null,
-            FinancialYearLocked = current.FinancialYearLocked || input.LockFinancialYear,
-            Version = current.Version + 1
-        };
-        if (!await store.TrySaveAsync(updated, input.Version, ct)) return (SettingsResult.Conflict, null);
+        var commenced = input.CommencedThisFinancialYear ? start :
+            current.CommencedFinancialYearStart is { } previous && previous < start ? previous : (DateOnly?)null;
+        var updated = current.Revise(input.FinancialYearStartMonth, input.FinancialYearStartDay,
+            input.AmountDecimalPlaces, commenced, input.LockFinancialYear);
+        if (!await work.ExecuteAsync(token => store.TrySaveAsync(updated, input.Version, token), result => result, ct)) return (SettingsResult.Conflict, null);
         return (SettingsResult.Success, View(updated));
     }
 

@@ -1,10 +1,13 @@
+using Society.TenantManagement.Infrastructure.Persistence;
 using Npgsql;
 using Society.TenantManagement.Application.Directory;
 
 namespace Society.TenantManagement.Infrastructure.Directory;
 
-internal sealed class PostgresTenantDirectoryStore(NpgsqlDataSource dataSource) : ITenantDirectoryStore
+internal sealed class PostgresTenantDirectoryStore(NpgsqlDataSource dataSource, PostgresUnitOfWork? unitOfWork = null) : ITenantDirectoryStore
 {
+    private readonly PostgresUnitOfWork work = unitOfWork ?? new(dataSource);
+
     public async Task<IReadOnlyList<TenantSummary>> ListAsync(CancellationToken ct)
     {
         await using var command = dataSource.CreateCommand("""
@@ -22,8 +25,9 @@ internal sealed class PostgresTenantDirectoryStore(NpgsqlDataSource dataSource) 
     public async Task<TenantSummary> CreateAsync(string name, string entityType, string email, string actor, CancellationToken ct)
     {
         var tenant = Guid.NewGuid();
-        await using var connection = await dataSource.OpenConnectionAsync(ct);
-        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await using var lease = await work.OpenAsync(ct);
+        var connection = lease.Connection;
+        var transaction = lease.Transaction;
         await using (var command = new NpgsqlCommand("""
             INSERT INTO tenants(tenant_id,name,entity_type_id,tenant_status_id,created_at,created_by_subject,initial_admin_email)
             SELECT @tenant,@name,entity_type_id,1,now(),@actor,@email FROM tenant_entity_types WHERE code=@type
@@ -44,7 +48,7 @@ internal sealed class PostgresTenantDirectoryStore(NpgsqlDataSource dataSource) 
             command.Parameters.AddWithValue("id", Guid.NewGuid()); command.Parameters.AddWithValue("tenant", tenant);
             await command.ExecuteNonQueryAsync(ct);
         }
-        await transaction.CommitAsync(ct);
+        await lease.CommitAsync(ct);
         return new(tenant, name, entityType, "pending", "pending");
     }
 
@@ -66,8 +70,9 @@ internal sealed class PostgresTenantDirectoryStore(NpgsqlDataSource dataSource) 
 
     public async Task<IReadOnlyList<Guid>> AcceptInvitationsAsync(string subject, string? email, CancellationToken ct)
     {
-        await using var connection = await dataSource.OpenConnectionAsync(ct);
-        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await using var lease = await work.OpenAsync(ct);
+        var connection = lease.Connection;
+        var transaction = lease.Transaction;
         await using var command = new NpgsqlCommand("""
             WITH accepted AS (
                 UPDATE tenant_invitations i SET invitation_state=2, accepted_by_subject=@subject, accepted_at=now()
@@ -90,7 +95,7 @@ internal sealed class PostgresTenantDirectoryStore(NpgsqlDataSource dataSource) 
         var tenants = new List<Guid>();
         await using (var reader = await command.ExecuteReaderAsync(ct))
             while (await reader.ReadAsync(ct)) tenants.Add(reader.GetGuid(0));
-        await transaction.CommitAsync(ct);
+        await lease.CommitAsync(ct);
         return tenants;
     }
 

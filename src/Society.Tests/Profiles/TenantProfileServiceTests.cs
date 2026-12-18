@@ -13,7 +13,7 @@ public sealed class TenantProfileServiceTests
     public async Task Save_without_version_returns_conflict_without_writing()
     {
         var store = new Store();
-        var result = await new TenantProfileService(new Access(new(true)), store)
+        var result = await new TenantProfileService(new Access(new(true)), store, global::Society.Tests.TestUnitOfWork.Instance)
             .SaveAsync(Tenant, "Bearer token", Valid with { Version = 0 }, CancellationToken.None);
         Assert.Equal(ProfileResult.Conflict, result);
         Assert.False(store.Saved);
@@ -23,7 +23,7 @@ public sealed class TenantProfileServiceTests
     public async Task Save_with_stale_version_returns_conflict()
     {
         var store = new Store { AcceptSave = false };
-        var result = await new TenantProfileService(new Access(new(true)), store)
+        var result = await new TenantProfileService(new Access(new(true)), store, global::Society.Tests.TestUnitOfWork.Instance)
             .SaveAsync(Tenant, "Bearer token", Valid, CancellationToken.None);
         Assert.Equal(ProfileResult.Conflict, result);
     }
@@ -32,7 +32,7 @@ public sealed class TenantProfileServiceTests
     public async Task Read_requires_membership()
     {
         var store = new Store();
-        var result = await new TenantProfileService(new Access(null), store).GetAsync(Tenant, "Bearer token", CancellationToken.None);
+        var result = await new TenantProfileService(new Access(null), store, global::Society.Tests.TestUnitOfWork.Instance).GetAsync(Tenant, "Bearer token", CancellationToken.None);
         Assert.Equal(ProfileResult.Forbidden, result.Result);
         Assert.False(store.Read);
     }
@@ -40,15 +40,15 @@ public sealed class TenantProfileServiceTests
     [Fact]
     public async Task Read_returns_not_found_for_unconfigured_profile()
     {
-        var result = await new TenantProfileService(new Access(new(false)), new Store()).GetAsync(Tenant, "Bearer token", CancellationToken.None);
+        var result = await new TenantProfileService(new Access(new(false)), new Store(), global::Society.Tests.TestUnitOfWork.Instance).GetAsync(Tenant, "Bearer token", CancellationToken.None);
         Assert.Equal(ProfileResult.NotFound, result.Result);
     }
 
     [Fact]
     public async Task Read_returns_profile_for_member()
     {
-        var store = new Store { Profile = new(Tenant, "Trust", "trust", [], [], []) };
-        var result = await new TenantProfileService(new Access(new(false)), store).GetAsync(Tenant, "Bearer token", CancellationToken.None);
+        var store = new Store { Profile = TenantProfile.Restore(Tenant, "Trust", "trust", [], [], [], 1) };
+        var result = await new TenantProfileService(new Access(new(false)), store, global::Society.Tests.TestUnitOfWork.Instance).GetAsync(Tenant, "Bearer token", CancellationToken.None);
         Assert.Equal(ProfileResult.Success, result.Result);
         Assert.Equal(store.Profile, result.Profile);
     }
@@ -57,7 +57,7 @@ public sealed class TenantProfileServiceTests
     public async Task Save_requires_tenant_admin()
     {
         var store = new Store();
-        var result = await new TenantProfileService(new Access(new(false)), store).SaveAsync(Tenant, "Bearer token", Valid, CancellationToken.None);
+        var result = await new TenantProfileService(new Access(new(false)), store, global::Society.Tests.TestUnitOfWork.Instance).SaveAsync(Tenant, "Bearer token", Valid, CancellationToken.None);
         Assert.Equal(ProfileResult.Forbidden, result);
         Assert.False(store.Saved);
     }
@@ -66,7 +66,7 @@ public sealed class TenantProfileServiceTests
     public async Task Save_validates_and_normalizes_profile()
     {
         var store = new Store();
-        var result = await new TenantProfileService(new Access(new(true)), store).SaveAsync(Tenant, "Bearer token", Valid, CancellationToken.None);
+        var result = await new TenantProfileService(new Access(new(true)), store, global::Society.Tests.TestUnitOfWork.Instance).SaveAsync(Tenant, "Bearer token", Valid, CancellationToken.None);
         Assert.Equal(ProfileResult.Success, result);
         Assert.True(store.Saved);
         Assert.Equal("Example Trust", store.Profile?.DisplayName);
@@ -78,7 +78,7 @@ public sealed class TenantProfileServiceTests
     {
         var store = new Store();
         var input = Valid with { Registrations = [new("unknown", "123", "Authority", new DateOnly(2025, 1, 1))] };
-        var result = await new TenantProfileService(new Access(new(true)), store).SaveAsync(Tenant, "Bearer token", input, CancellationToken.None);
+        var result = await new TenantProfileService(new Access(new(true)), store, global::Society.Tests.TestUnitOfWork.Instance).SaveAsync(Tenant, "Bearer token", input, CancellationToken.None);
         Assert.Equal(ProfileResult.Invalid, result);
         Assert.False(store.Saved);
     }

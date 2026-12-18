@@ -22,7 +22,7 @@ public interface ITenantUserAdministrationStore
     Task<OperationResult> ReactivateMembershipAsync(Guid tenantId, string identitySubject, string actor, CancellationToken ct);
 }
 
-public sealed class TenantUserAdministrationService(ITenantUserAdministrationStore store)
+public sealed class TenantUserAdministrationService(ITenantUserAdministrationStore store, IUnitOfWork work)
 {
     public async Task<IReadOnlyList<TenantUserSummary>> ListUsersAsync(Guid tenantId, string actor, CancellationToken ct) =>
         await store.IsTenantAdminAsync(tenantId, actor, ct)
@@ -43,25 +43,25 @@ public sealed class TenantUserAdministrationService(ITenantUserAdministrationSto
             string.IsNullOrWhiteSpace(input.LastName) || input.LastName.Trim().Length > 100 ||
             input.InitialPassword is null || input.InitialPassword.Length is < 16 or > 128)) return OperationResult.Fail("invalid_identity");
         if (!await store.IsTenantAdminAsync(tenantId, actor, ct)) return OperationResult.Fail("forbidden");
-        return await store.CreateInvitationAsync(tenantId, actor, input with { Email = email, AccessLevel = access }, ct);
+        return await work.ExecuteAsync(token => store.CreateInvitationAsync(tenantId, actor, input with { Email = email, AccessLevel = access }, token), result => result.Succeeded, ct);
     }
 
     public async Task<OperationResult> RevokeInvitationAsync(Guid tenantId, Guid invitationId, string actor, CancellationToken ct) =>
-        await store.IsTenantAdminAsync(tenantId, actor, ct) ? await store.RevokeInvitationAsync(tenantId, invitationId, actor, ct) : OperationResult.Fail("forbidden");
+        await store.IsTenantAdminAsync(tenantId, actor, ct) ? await work.ExecuteAsync(token => store.RevokeInvitationAsync(tenantId, invitationId, actor, token), result => result.Succeeded, ct) : OperationResult.Fail("forbidden");
 
     public async Task<OperationResult> UpdateMembershipAsync(Guid tenantId, string target, string actor, MembershipInput input, CancellationToken ct)
     {
         var access = Society.TenantManagement.Domain.Users.TenantUserPolicies.NormalizeAccessLevel(input.AccessLevel);
         if (access is null) return OperationResult.Fail("invalid_access_level");
         if (!await store.IsTenantAdminAsync(tenantId, actor, ct)) return OperationResult.Fail("forbidden");
-        return await store.UpdateMembershipAsync(tenantId, target, actor, input with { AccessLevel = access }, ct);
+        return await work.ExecuteAsync(token => store.UpdateMembershipAsync(tenantId, target, actor, input with { AccessLevel = access }, token), result => result.Succeeded, ct);
     }
 
     public async Task<OperationResult> DeactivateMembershipAsync(Guid tenantId, string target, string actor, CancellationToken ct) =>
-        await store.IsTenantAdminAsync(tenantId, actor, ct) ? await store.DeactivateMembershipAsync(tenantId, target, actor, ct) : OperationResult.Fail("forbidden");
+        await store.IsTenantAdminAsync(tenantId, actor, ct) ? await work.ExecuteAsync(token => store.DeactivateMembershipAsync(tenantId, target, actor, token), result => result.Succeeded, ct) : OperationResult.Fail("forbidden");
 
     public async Task<OperationResult> ReactivateMembershipAsync(Guid tenantId, string target, string actor, CancellationToken ct) =>
-        await store.IsTenantAdminAsync(tenantId, actor, ct) ? await store.ReactivateMembershipAsync(tenantId, target, actor, ct) : OperationResult.Fail("forbidden");
+        await store.IsTenantAdminAsync(tenantId, actor, ct) ? await work.ExecuteAsync(token => store.ReactivateMembershipAsync(tenantId, target, actor, token), result => result.Succeeded, ct) : OperationResult.Fail("forbidden");
 }
 
 public sealed class TenantUserAccessDeniedException : Exception { }

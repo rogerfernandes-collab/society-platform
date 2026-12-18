@@ -45,10 +45,10 @@ public sealed class TenantProvisioningService(IProvisioningStore store, IAccount
 
 }
 
-public sealed class TenantLifecycleService(IProvisioningStore store)
+public sealed class TenantLifecycleService(IProvisioningStore store, IUnitOfWork work)
 {
     public Task<bool> SetDisabledAsync(Guid tenantId, bool disabled, uint version, CancellationToken ct) =>
-        store.SetDisabledAsync(tenantId, disabled, version, ct);
+        work.ExecuteAsync(token => store.SetDisabledAsync(tenantId, disabled, version, token), result => result, ct);
 
-    public Task<bool> RetryAsync(Guid tenantId, uint version, CancellationToken ct) => store.RetryAsync(tenantId, version, ct);
+    public Task<bool> RetryAsync(Guid tenantId, uint version, CancellationToken ct) => work.ExecuteAsync(token => store.RetryAsync(tenantId, version, token), result => result, ct);
 }
