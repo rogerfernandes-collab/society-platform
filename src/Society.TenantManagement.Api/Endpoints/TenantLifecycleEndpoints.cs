@@ -1,3 +1,4 @@
+using Society.Shared;
 using System.Security.Claims;
 using Society.TenantManagement.Application.Provisioning;
 
@@ -24,7 +25,7 @@ public static class TenantLifecycleEndpoints
         if (!await access.IsAllowedAsync(subject, ct)) return Results.Forbid();
         var tag = ctx.Request.Headers.IfMatch.ToString();
         if (string.IsNullOrEmpty(tag)) return Results.Problem(statusCode: 428, title: "Tenant version required", detail: "Send the version from the tenant directory in If-Match.");
-        if (!uint.TryParse(tag.Trim('"'), out var version) || version == 0) return Results.BadRequest();
+        if (!uint.TryParse(tag.Trim('"'), out var version) || version == 0) return ApiProblems.BadRequest("The request is invalid.");
         return await action(version) ? Results.Ok() : Results.Problem(statusCode: 409, title: "Tenant changed", detail: "Reload the tenant and retry if the action is still applicable.");
     }
 }

@@ -17,7 +17,7 @@ internal sealed class ProvisioningMessageConsumer(IServiceScopeFactory scopes, I
             try
             {
                 await using var connection = await ProvisioningBroker.ConnectAsync(config, ct);
-                await using var channel = await connection.CreateChannelAsync(cancellationToken: ct);
+                await using var channel = await connection.CreateChannelAsync(new CreateChannelOptions(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true), ct);
                 await ProvisioningBroker.DeclareAsync(channel, ct);
                 await channel.BasicQosAsync(0, 1, global: false, ct);
                 var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -27,25 +27,20 @@ internal sealed class ProvisioningMessageConsumer(IServiceScopeFactory scopes, I
                 {
                     try
                     {
-                        var message = ProvisioningBroker.Parse(delivery.Body.Span);
-                        if (message is null)
+                        await DeliveryHandling.HandleAsync(channel, delivery, ProvisioningBroker.Queue, async () =>
                         {
-                            logger.LogWarning("Invalid provisioning message sent to the dead-letter queue.");
-                            await channel.BasicRejectAsync(delivery.DeliveryTag, requeue: false, ct);
-                            return;
-                        }
-                        using var scope = scopes.CreateScope();
-                        var result = await scope.ServiceProvider.GetRequiredService<TenantProvisioningService>().ProcessAsync(message.MessageId, ct);
-                        if (result == ProvisioningAttempt.Failed)
-                            logger.LogWarning("Tenant provisioning failed. The outbox will retry or await an administrator.");
-                        await channel.BasicAckAsync(delivery.DeliveryTag, multiple: false, ct);
+                            var message = ProvisioningBroker.Parse(delivery.Body.Span);
+                            if (message is null) return true;
+                            using var scope = scopes.CreateScope();
+                            var result = await scope.ServiceProvider.GetRequiredService<TenantProvisioningService>().ProcessAsync(message.MessageId, ct);
+                            return result == ProvisioningAttempt.DeadLetter;
+                        }, ct);
                     }
                     catch (Exception ex)
                     {
-                        logger.LogWarning(ex, "Provisioning delivery failed. Closing the channel for redelivery.");
+                        logger.LogWarning(ex, "Provisioning delivery interrupted. Reconnecting for redelivery.");
                         stopped.TrySetResult();
-                    }
-                };
+                    }                };
                 await channel.BasicConsumeAsync(ProvisioningBroker.Queue, autoAck: false, consumer, ct);
                 await stopped.Task.WaitAsync(ct);
                 if (!ct.IsCancellationRequested) await Task.Delay(TimeSpan.FromSeconds(2), ct);

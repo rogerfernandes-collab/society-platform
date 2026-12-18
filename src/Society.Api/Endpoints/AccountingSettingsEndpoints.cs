@@ -1,3 +1,4 @@
+using Society.Shared;
 using Society.Application.AccountingSettings;
 
 namespace Society.Api.Endpoints;
@@ -27,8 +28,8 @@ public static class AccountingSettingsEndpoints
                 SettingsResult.Success => Results.Ok(result.Settings),
                 SettingsResult.Forbidden => Results.Forbid(),
                 SettingsResult.NotFound => Results.NotFound(),
-                SettingsResult.Locked => Results.Conflict(new { message = "Financial-year dates are locked." }),
-                SettingsResult.Conflict => Results.Conflict(new { message = "Settings changed. Reload and try again." }),
+                SettingsResult.Locked => ApiProblems.Conflict("Financial-year dates are locked."),
+                SettingsResult.Conflict => ApiProblems.Conflict("Settings changed. Reload and try again."),
                 _ => Results.ValidationProblem(new Dictionary<string, string[]> { ["settings"] = ["Choose a valid annual start date and precision of 2 or 4."] })
             };
         }).RequireAuthorization();

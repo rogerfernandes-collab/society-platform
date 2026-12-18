@@ -1,3 +1,6 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using Society.TenantManagement.Application;
 
@@ -38,23 +41,42 @@ public sealed class PostgresUnitOfWork(NpgsqlDataSource dataSource) : IUnitOfWor
 
     public async Task<Lease> OpenAsync(CancellationToken ct)
     {
-        if (current is not null) return new Lease(current.Connection, current.Transaction, false);
+        if (current is not null) return new Lease(current.Connection, current.ContextTransaction, null);
         var connection = await dataSource.OpenConnectionAsync(ct);
-        try { return new Lease(connection, await connection.BeginTransactionAsync(ct), true); }
-        catch { await connection.DisposeAsync(); throw; }
+        var context = new TransactionContext(connection);
+        try
+        {
+            var transaction = await context.Database.BeginTransactionAsync(ct);
+            return new Lease(connection, transaction, context);
+        }
+        catch
+        {
+            await context.DisposeAsync();
+            await connection.DisposeAsync();
+            throw;
+        }
     }
 
-    public sealed class Lease(NpgsqlConnection connection, NpgsqlTransaction transaction, bool owns) : IAsyncDisposable
+    private sealed class TransactionContext(NpgsqlConnection connection) : DbContext
+    {
+        protected override void OnConfiguring(DbContextOptionsBuilder options) => options.UseNpgsql(connection);
+    }
+
+    public sealed class Lease(NpgsqlConnection connection, IDbContextTransaction transaction, DbContext? owner) : IAsyncDisposable
     {
         public NpgsqlConnection Connection => connection;
-        public NpgsqlTransaction Transaction => transaction;
-        public Task CommitAsync(CancellationToken ct) => owns ? transaction.CommitAsync(ct) : Task.CompletedTask;
+        public NpgsqlTransaction Transaction => (NpgsqlTransaction)transaction.GetDbTransaction();
+        internal IDbContextTransaction ContextTransaction => transaction;
+        public Task CommitAsync(CancellationToken ct) => owner is not null ? transaction.CommitAsync(ct) : Task.CompletedTask;
         public async ValueTask DisposeAsync()
         {
-            if (!owns) return;
-            await transaction.DisposeAsync();
-            await connection.DisposeAsync();
+            if (owner is null) return;
+            try
+            {
+                await transaction.DisposeAsync();
+                await owner.DisposeAsync();
+            }
+            finally { await connection.DisposeAsync(); }
         }
     }
 }
-

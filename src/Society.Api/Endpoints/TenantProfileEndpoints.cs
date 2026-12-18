@@ -1,3 +1,4 @@
+using Society.Shared;
 using System.Security.Claims;
 using Society.Application.Profiles;
 using Society.Domain.Profiles;
@@ -39,7 +40,7 @@ public static class TenantProfileEndpoints
         {
             var clientId = config["Provisioning:AllowedClientId"];
             if (string.IsNullOrWhiteSpace(clientId) || user.FindFirstValue("azp") != clientId) return Results.Forbid();
-            if (request.MessageId == Guid.Empty || !TenantProfilePolicy.IsValidIdentity(request.Name, request.EntityType)) return Results.BadRequest();
+            if (request.MessageId == Guid.Empty || !TenantProfilePolicy.IsValidIdentity(request.Name, request.EntityType)) return ApiProblems.BadRequest("The request is invalid.");
             await service.ProvisionAsync(request.MessageId, tenantId, request.Name.Trim(), request.EntityType.Trim().ToLowerInvariant(), ct);
             return Results.NoContent();
         }).RequireAuthorization();

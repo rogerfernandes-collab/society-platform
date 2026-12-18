@@ -27,6 +27,7 @@ internal static class ProvisioningBroker
     internal static async Task DeclareAsync(IChannel channel, CancellationToken ct)
     {
         await channel.QueueDeclareAsync(DeadQueue, durable: true, exclusive: false, autoDelete: false, cancellationToken: ct);
+        await channel.QueueDeclareAsync(Queue + ".dlq", durable: true, exclusive: false, autoDelete: false, cancellationToken: ct);
         await channel.QueueDeclareAsync(Queue, durable: true, exclusive: false, autoDelete: false,
             arguments: new Dictionary<string, object?> { ["x-dead-letter-exchange"] = "", ["x-dead-letter-routing-key"] = DeadQueue }, cancellationToken: ct);
     }
@@ -70,8 +71,10 @@ internal sealed class ProvisioningOutboxPublisher(NpgsqlDataSource db, IConfigur
 
     private async Task<bool> PublishOneAsync(IChannel channel, CancellationToken ct)
     {
-        await using var connection = await db.OpenConnectionAsync(ct);
-        await using var transaction = await connection.BeginTransactionAsync(ct);
+        var work = new Society.TenantManagement.Infrastructure.Persistence.PostgresUnitOfWork(db);
+        await using var lease = await work.OpenAsync(ct);
+        var connection = lease.Connection;
+        var transaction = lease.Transaction;
         await using var claim = new NpgsqlCommand("""
             SELECT o.message_id FROM provisioning_outbox o
             JOIN tenants t USING(tenant_id) JOIN tenant_statuses s USING(tenant_status_id)
@@ -87,7 +90,7 @@ internal sealed class ProvisioningOutboxPublisher(NpgsqlDataSource db, IConfigur
         await using var mark = new NpgsqlCommand("UPDATE provisioning_outbox SET published_at=now() WHERE message_id=@id", connection, transaction);
         mark.Parameters.AddWithValue("id", id);
         await mark.ExecuteNonQueryAsync(ct);
-        await transaction.CommitAsync(ct);
+        await lease.CommitAsync(ct);
         return true;
     }
 }

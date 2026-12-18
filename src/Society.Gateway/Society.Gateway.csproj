@@ -5,4 +5,7 @@
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\Shared\ApiProblems.cs" Link="ApiProblems.cs" />
+  </ItemGroup>
 </Project>

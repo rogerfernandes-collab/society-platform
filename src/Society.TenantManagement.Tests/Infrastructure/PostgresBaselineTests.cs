@@ -33,6 +33,23 @@ public sealed class BrokerFactAttribute : FactAttribute
 public sealed class PostgresBaselineTests
 {
     [PostgresFact]
+    public async Task Message_execution_lock_excludes_concurrent_workers_and_releases()
+    {
+        await using var db = await Sandbox.CreateAsync();
+        var id = Guid.NewGuid();
+        var first = await Society.TenantManagement.Infrastructure.Persistence.MessageExecutionLock.TryAcquireAsync(db.Data, id, 201, default);
+        Assert.NotNull(first);
+        try
+        {
+            await Assert.ThrowsAsync<TimeoutException>(() =>
+                Society.TenantManagement.Infrastructure.Persistence.MessageExecutionLock.TryAcquireAsync(db.Data, id, 201, default));
+        }
+        finally { await first.DisposeAsync(); }
+        await using var second = await Society.TenantManagement.Infrastructure.Persistence.MessageExecutionLock.TryAcquireAsync(db.Data, id, 201, default);
+        Assert.NotNull(second);
+    }
+
+    [PostgresFact]
     public async Task Unit_of_work_rolls_back_writes_on_exception_and_nested_failure()
     {
         await using var db = await Sandbox.CreateAsync();

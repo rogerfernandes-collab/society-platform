@@ -1,3 +1,4 @@
+using Society.Shared;
 using Society.Application.OpeningBalances;
 
 namespace Society.Api.Endpoints;
@@ -8,8 +9,8 @@ public static class OpeningBalanceEndpoints
     {
         OpeningResult.Forbidden => Results.StatusCode(StatusCodes.Status403Forbidden),
         OpeningResult.NotFound => Results.NotFound(),
-        OpeningResult.Conflict => Results.Conflict(new { message = "Opening balances already posted or financial-year settings changed. Reload to review." }),
-        _ => Results.BadRequest(new { message = "Use eligible balance-sheet accounts with balanced amounts at the tenant precision, or confirm zero balances." })
+        OpeningResult.Conflict => ApiProblems.Conflict("Opening balances already posted or financial-year settings changed. Reload to review."),
+        _ => ApiProblems.BadRequest("Use eligible balance-sheet accounts with balanced amounts at the tenant precision, or confirm zero balances.")
     };
 
     public static void MapOpeningBalanceEndpoints(this IEndpointRouteBuilder endpoints)

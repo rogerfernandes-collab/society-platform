@@ -32,7 +32,7 @@ public sealed class TenantProvisioningServiceTests
     {
         var lease = new Lease();
         var result = await new TenantProvisioningService(new Store { Lease = lease }, new Accounting { Fail = true }).ProcessAsync(Guid.NewGuid(), CancellationToken.None);
-        Assert.Equal(ProvisioningAttempt.Failed, result);
+        Assert.Equal(ProvisioningAttempt.RetryScheduled, result);
         Assert.True(lease.Failed);
         Assert.True(lease.Disposed);
         Assert.False(lease.Completed);
@@ -50,10 +50,21 @@ public sealed class TenantProvisioningServiceTests
         Assert.True(lease.Disposed);
     }
 
+    [Fact]
+    public async Task Validation_failure_is_dead_lettered_immediately()
+    {
+        var lease = new Lease();
+        var result = await new TenantProvisioningService(new Store { Lease = lease }, new Accounting { Permanent = true })
+            .ProcessAsync(Guid.NewGuid(), default);
+        Assert.Equal(ProvisioningAttempt.DeadLetter, result);
+        Assert.True(lease.Failed);
+    }
+
     private sealed class Store : IProvisioningStore
     {
         public Lease? Lease { get; init; }
         public Task<IProvisioningLease?> ClaimAsync(Guid messageId, CancellationToken ct) => Task.FromResult<IProvisioningLease?>(Lease);
+        public Task<bool> IsDeadLetterAsync(Guid messageId, CancellationToken ct) => Task.FromResult(false);
         public Task<bool> SetDisabledAsync(Guid tenantId, bool disabled, uint version, CancellationToken ct) => Task.FromResult(true);
         public Task<bool> RetryAsync(Guid tenantId, uint version, CancellationToken ct) => Task.FromResult(true);
     }
@@ -67,12 +78,13 @@ public sealed class TenantProvisioningServiceTests
         public bool Failed { get; private set; }
         public bool Disposed { get; private set; }
         public Task CompleteAsync(CancellationToken ct) { Completed = true; return Task.CompletedTask; }
-        public Task FailAsync(CancellationToken ct) { Failed = true; return Task.CompletedTask; }
+        public Task<bool> FailAsync(bool permanent, CancellationToken ct) { Failed = true; return Task.FromResult(permanent); }
         public ValueTask DisposeAsync() { Disposed = true; return ValueTask.CompletedTask; }
     }
     private sealed class Accounting : IAccountingTenantProvisioner
     {
         public bool Fail { get; init; }
+        public bool Permanent { get; init; }
         public bool Cancel { get; init; }
         public int Calls { get; private set; }
         public Guid LastTenant { get; private set; }
@@ -80,6 +92,7 @@ public sealed class TenantProvisioningServiceTests
         {
             Calls++; LastTenant = tenantId;
             if (Cancel) throw new OperationCanceledException(ct);
+            if (Permanent) throw new HttpRequestException("Invalid request", null, System.Net.HttpStatusCode.BadRequest);
             if (Fail) throw new HttpRequestException();
             return Task.CompletedTask;
         }

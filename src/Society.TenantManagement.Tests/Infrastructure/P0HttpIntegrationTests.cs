@@ -53,6 +53,7 @@ public sealed class P0HttpIntegrationTests
         builder.Services.AddSingleton(db.Data);
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, TestAuth>("test", _ => { });
         builder.Services.AddAuthorization();
+        builder.Services.AddProblemDetails();
         builder.Services.AddScoped<ITenantProfileStore, PostgresTenantProfileStore>();
         builder.Services.AddScoped<ITenantAccessVerifier, TestTenantAccess>();
         builder.Services.AddScoped<Society.Infrastructure.Persistence.PostgresUnitOfWork>();
@@ -63,6 +64,7 @@ public sealed class P0HttpIntegrationTests
         builder.Services.RemoveAll<IProductAdminAccess>();
         builder.Services.AddSingleton<IProductAdminAccess, TestProductAdmin>();
         var app = builder.Build();
+        app.UseStatusCodePages();
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapTenantProfileEndpoints();
@@ -97,11 +99,30 @@ public sealed class P0HttpIntegrationTests
         {
             Assert.Single(responses.Where(r => r.StatusCode == HttpStatusCode.OK));
             Assert.Single(responses.Where(r => r.StatusCode == HttpStatusCode.Conflict));
+            var conflict = responses.Single(r => r.StatusCode == HttpStatusCode.Conflict);
+            Assert.Equal("application/problem+json", conflict.Content.Headers.ContentType?.MediaType);
+            var problem = await conflict.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ProblemDetails>();
+            Assert.Equal(409, problem?.Status);
             await using var count = db.Data.CreateCommand("SELECT count(*) FROM tenant_registrations WHERE tenant_id=@id");
             count.Parameters.AddWithValue("id", id);
             Assert.Equal(1L, await count.ExecuteScalarAsync());
         }
         finally { foreach (var response in responses) response.Dispose(); }
+    }
+
+    [PostgresFact]
+    public async Task Invalid_lifecycle_version_returns_problem_details()
+    {
+        await using var db = await Sandbox.CreateAsync();
+        await using var app = await StartAsync(db);
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/admin/tenants/{Guid.NewGuid()}/disable");
+        request.Headers.TryAddWithoutValidation("If-Match", "invalid");
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var problem = await response.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ProblemDetails>();
+        Assert.Equal(400, problem?.Status);
     }
 
     [PostgresFact]

@@ -1,3 +1,4 @@
+using Society.Shared;
 using Society.Application.AccountingSettings;
 using Society.Application.ChartOfAccounts;
 using Society.Application.OpeningBalances;
@@ -26,7 +27,8 @@ builder.Services.AddScoped<ITenantProfileStore, PostgresTenantProfileStore>();
 builder.Services.AddScoped<TenantProfileService>();
 builder.Services.AddHttpClient<ITenantAccessVerifier, HttpTenantAccessVerifier>(client =>
     client.BaseAddress = new Uri(builder.Configuration["TenantManagement:BaseUrl"] ?? "http://localhost:5110/"));
-builder.Services.AddProblemDetails();
+builder.Services.AddProblemDetails(ApiProblems.Configure);
+builder.Services.Configure<Microsoft.AspNetCore.Routing.RouteHandlerOptions>(options => options.ThrowOnBadRequest = false);
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddAuthentication("Bearer").AddJwtBearer("Bearer", options =>
@@ -40,6 +42,7 @@ builder.Services.AddAuthorization();
 
 var app = builder.Build();
 app.UseExceptionHandler();
+app.UseStatusCodePages();
 app.UseAuthentication();
 app.UseAuthorization();
 if (app.Environment.IsDevelopment()) { app.UseSwagger(); app.UseSwaggerUI(); }

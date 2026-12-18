@@ -15,6 +15,7 @@ public static class IdentityProvisioningBroker
     public static async Task DeclareAsync(IChannel channel, CancellationToken ct)
     {
         await channel.QueueDeclareAsync(DeadQueue, true, false, false, cancellationToken: ct);
+        await channel.QueueDeclareAsync(Queue + ".dlq", true, false, false, cancellationToken: ct);
         await channel.QueueDeclareAsync(Queue, true, false, false,
             new Dictionary<string, object?> { ["x-dead-letter-exchange"] = "", ["x-dead-letter-routing-key"] = DeadQueue }, cancellationToken: ct);
     }
@@ -46,8 +47,10 @@ internal sealed class IdentityProvisioningPublisher(NpgsqlDataSource db, IConfig
 
     private async Task<bool> PublishOneAsync(IChannel channel, CancellationToken ct)
     {
-        await using var connection = await db.OpenConnectionAsync(ct);
-        await using var tx = await connection.BeginTransactionAsync(ct);
+        var work = new Society.TenantManagement.Infrastructure.Persistence.PostgresUnitOfWork(db);
+        await using var lease = await work.OpenAsync(ct);
+        var connection = lease.Connection;
+        var tx = lease.Transaction;
         await using var claim = new NpgsqlCommand("""
             SELECT j.invitation_id FROM identity_provisioning_outbox j
             JOIN tenant_invitations i USING(invitation_id) JOIN tenants t ON t.tenant_id=j.tenant_id
@@ -63,7 +66,7 @@ internal sealed class IdentityProvisioningPublisher(NpgsqlDataSource db, IConfig
         await using var mark = new NpgsqlCommand("UPDATE identity_provisioning_outbox SET published_at=now() WHERE invitation_id=@id", connection, tx);
         mark.Parameters.AddWithValue("id", id);
         await mark.ExecuteNonQueryAsync(ct);
-        await tx.CommitAsync(ct);
+        await lease.CommitAsync(ct);
         return true;
     }
 }

@@ -1,3 +1,4 @@
+using Society.Shared;
 using System.Security.Claims;
 using Society.TenantManagement.Application.Users;
 
@@ -59,9 +60,9 @@ public static class TenantUserAdministrationEndpoints
             "invalid_identity" => Results.ValidationProblem(new Dictionary<string, string[]> { ["identity"] = ["Provide first name, last name and a temporary password of 16–128 characters."] }),
             "invalid_invitation" => Results.ValidationProblem(new Dictionary<string, string[]> { ["invitation"] = ["Provide a valid email and access level of read-only or write."] }),
             "invalid_access_level" => Results.ValidationProblem(new Dictionary<string, string[]> { ["accessLevel"] = ["Choose read-only or write."] }),
-            "active_member" => Results.Conflict(new { message = "This email already has active access to the organisation." }),
-            "duplicate_invitation" => Results.Conflict(new { message = "A pending invitation already exists for this email." }),
-            "last_tenant_admin" => Results.Conflict(new { message = "The organisation must retain at least one active Tenant Admin." }),
+            "active_member" => ApiProblems.Conflict("This email already has active access to the organisation."),
+            "duplicate_invitation" => ApiProblems.Conflict("A pending invitation already exists for this email."),
+            "last_tenant_admin" => ApiProblems.Conflict("The organisation must retain at least one active Tenant Admin."),
             _ => Results.NotFound()
         };
 }

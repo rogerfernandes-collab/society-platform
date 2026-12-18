@@ -1,3 +1,4 @@
+using Society.Shared;
 using Npgsql;
 using Society.TenantManagement.Api.Endpoints;
 using Society.TenantManagement.Infrastructure.Directory;
@@ -8,7 +9,8 @@ var builder = WebApplication.CreateBuilder(args);
 var connectionString = builder.Configuration.GetConnectionString("TenantManagement")
     ?? throw new InvalidOperationException("TenantManagement connection string is required.");
 
-builder.Services.AddProblemDetails();
+builder.Services.AddProblemDetails(ApiProblems.Configure);
+builder.Services.Configure<Microsoft.AspNetCore.Routing.RouteHandlerOptions>(options => options.ThrowOnBadRequest = false);
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connectionString));
@@ -26,6 +28,7 @@ builder.Services.AddAuthorization();
 
 var app = builder.Build();
 app.UseExceptionHandler();
+app.UseStatusCodePages();
 app.UseAuthentication();
 app.UseAuthorization();
 if (app.Environment.IsDevelopment())

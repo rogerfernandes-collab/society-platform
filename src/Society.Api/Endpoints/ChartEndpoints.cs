@@ -1,3 +1,4 @@
+using Society.Shared;
 using Society.Application.ChartOfAccounts;
 
 namespace Society.Api.Endpoints;
@@ -10,8 +11,8 @@ public static class ChartEndpoints
     {
         ChartResult.Forbidden => Results.StatusCode(StatusCodes.Status403Forbidden),
         ChartResult.NotFound => Results.NotFound(),
-        ChartResult.Conflict => Results.Conflict(new { message = "Account is protected, in use as a default, duplicated, or changed. Reload and review." }),
-        _ => Results.BadRequest(new { message = "Invalid account classification, report group or transaction default." })
+        ChartResult.Conflict => ApiProblems.Conflict("Account is protected, in use as a default, duplicated, or changed. Reload and review."),
+        _ => ApiProblems.BadRequest("Invalid account classification, report group or transaction default.")
     };
 
     public static void MapChartEndpoints(this IEndpointRouteBuilder endpoints)

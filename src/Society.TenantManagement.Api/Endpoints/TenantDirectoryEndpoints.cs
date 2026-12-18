@@ -1,3 +1,4 @@
+using Society.Shared;
 using System.Security.Claims;
 using Society.TenantManagement.Application.Directory;
 
