@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <Content Include="accounting-schema.sql" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Migrations\*.sql" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

@@ -10,8 +10,12 @@ using Npgsql;
 using Society.Api.Endpoints;
 using Society.Application.Profiles;
 using Society.Infrastructure.Profiles;
+using Society.Application.Ledger;
+using Society.Infrastructure.Ledger;
+using Society.Infrastructure.Persistence;
 
-var builder = WebApplication.CreateBuilder(args);
+var migrateLedger = args.Contains("--migrate-ledger");
+var builder = WebApplication.CreateBuilder(args.Where(a => a != "--migrate-ledger").ToArray());
 builder.AddSocietyTelemetry("Society.Api", web: true);
 var connectionString = builder.Configuration.GetConnectionString("Accounting")
     ?? throw new InvalidOperationException("Accounting connection string is required.");
@@ -27,9 +31,16 @@ builder.Services.AddScoped<IOpeningBalanceStore, PostgresOpeningBalanceStore>();
 builder.Services.AddScoped<OpeningBalanceService>();
 builder.Services.AddScoped<ITenantProfileStore, PostgresTenantProfileStore>();
 builder.Services.AddScoped<TenantProfileService>();
+builder.Services.AddScoped<ITransactionStore, PostgresTransactionStore>();
+builder.Services.AddScoped<CreateTransactionDraftHandler>();
+builder.Services.AddScoped<ReviseTransactionDraftHandler>();
+builder.Services.AddScoped<ListTransactionsHandler>();
+builder.Services.AddScoped<GetTransactionHandler>();
 builder.Services.AddHttpClient<ITenantAccessVerifier, HttpTenantAccessVerifier>(client =>
     client.BaseAddress = new Uri(builder.Configuration["TenantManagement:BaseUrl"] ?? "http://localhost:5110/"));
 builder.Services.AddProblemDetails(ApiProblems.Configure);
+builder.Services.ConfigureHttpJsonOptions(options =>
+    options.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
 builder.Services.Configure<Microsoft.AspNetCore.Routing.RouteHandlerOptions>(options => options.ThrowOnBadRequest = false);
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
@@ -61,10 +72,18 @@ app.MapTenantProfileEndpoints();
 app.MapAccountingSettingsEndpoints();
 app.MapChartEndpoints();
 app.MapOpeningBalanceEndpoints();
+app.MapTransactionEndpoints();
 
 var dataSource = app.Services.GetRequiredService<NpgsqlDataSource>();
-await using (var command = dataSource.CreateCommand(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "accounting-schema.sql"))))
-    await command.ExecuteNonQueryAsync();
+if (app.Environment.IsDevelopment() || migrateLedger)
+{
+    // The existing base schema remains transitional. Ledger migrations have their own history.
+    await using (var command = dataSource.CreateCommand(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "accounting-schema.sql"))))
+        await command.ExecuteNonQueryAsync();
+    await LedgerMigrationRunner.ApplyAsync(dataSource, Path.Combine(AppContext.BaseDirectory, "Migrations"));
+}
+else await LedgerMigrationRunner.VerifyAsync(dataSource);
+if (migrateLedger) return;
 await app.RunAsync();
 
 public partial class Program { }

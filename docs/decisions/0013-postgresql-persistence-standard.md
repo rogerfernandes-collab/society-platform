@@ -28,6 +28,15 @@ Existing Npgsql stores can be hardened incrementally. Manual SQL mapping and mig
 
 The requested Profile and Tenant concurrency refactor uses EF Core Npgsql mappings for these two roots only. Their `uint` row versions map to PostgreSQL `xmin`; EF writes enlist in the existing Npgsql transactions. Other persistence remains under the original standard. API clients must submit the profile's `version` on update and the tenant directory's `version` in `If-Match` for lifecycle actions. Stale versions return 409. Missing lifecycle preconditions return 428, and missing profile versions return 409.
 
+## Scoped amendment — Phase 3B ledger
+
+Ledger transaction and journal row mappings use EF Core with Npgsql, including
+`xmin` on transaction drafts. The context enlists in the existing
+`PostgresUnitOfWork` transaction. Other repositories retain their SQL
+implementation. The ledger uses ordered SQL migrations and a database migration
+history. Tenant isolation uses explicit predicates, EF query filters, composite
+foreign keys and forced RLS.
+
 ## References
 
 - [Technical implementation requirements](../architecture/technical-implementation-requirements.md)

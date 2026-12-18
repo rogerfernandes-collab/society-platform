@@ -2,7 +2,7 @@ using Society.Domain.Profiles;
 
 namespace Society.Application.Profiles;
 
-public sealed record TenantPermission(bool IsTenantAdmin);
+public sealed record TenantPermission(bool IsTenantAdmin, string? AccessLevel = null);
 public sealed record ProfileUpdate(string? DisplayName, string? EntityType, IReadOnlyList<ProfileAddress>? Addresses, IReadOnlyList<ProfileContact>? Contacts, IReadOnlyList<ProfileRegistration>? Registrations, uint Version = 0);
 public enum ProfileResult { Success, Forbidden, Invalid, NotFound, Conflict }
 
