@@ -1,4 +1,16 @@
 using Npgsql;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text.Encodings.Web;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Society.Api.Endpoints;
 using Society.Application.Ledger;
 using Society.Application.Profiles;
 using Society.Domain.Ledger;
@@ -10,6 +22,135 @@ namespace Society.TenantManagement.Tests.Infrastructure;
 
 public sealed class LedgerPersistenceTests
 {
+    [PostgresFact]
+    public async Task LedgerMigration_PreviousVersion_PreservesDraftsAndAddsPostingSchema()
+    {
+        await using var db = await LedgerSandbox.CreateAsync(previousVersion: true);
+        var tenant = Guid.NewGuid(); var cash = Guid.NewGuid(); var income = Guid.NewGuid();
+        await db.SeedAsync(tenant, cash, income);
+        var work = new PostgresUnitOfWork(db.Data);
+        var store = new PostgresTransactionStore(work);
+        var id = await new CreateTransactionDraftHandler(new WriteAccess(), store, work).HandleAsync(
+            new(tenant, new(2026, 5, 1), TransactionKind.Income, 10, "Existing draft", cash, null, [new(income, 10)]), "", default);
+        await LedgerMigrationRunner.ApplyAsync(db.Data, Path.Combine(AppContext.BaseDirectory, "Migrations"));
+        await LedgerMigrationRunner.ApplyAsync(db.Data, Path.Combine(AppContext.BaseDirectory, "Migrations"));
+        await LedgerMigrationRunner.VerifyAsync(db.Data);
+        Assert.Equal("Existing draft", (await store.GetAsync(tenant, id, default))!.Summary.Description);
+        var year = await new GetFiscalYearHandler(new WriteAccess(), new PostgresLedgerPostingStore(work), work, TimeProvider.System)
+            .HandleAsync(new(tenant, new DateOnly(2026, 5, 1)), "", default);
+        Assert.False(year!.IsClosed);
+        await db.AssertRlsAsync(tenant, Guid.NewGuid());
+    }
+    [PostgresFact]
+    public async Task LedgerHttp_IsolatedTenantsAndConcurrentPosting_ReturnsExpectedProblems()
+    {
+        await using var db = await LedgerSandbox.CreateAsync();
+        var a = Guid.NewGuid(); var b = Guid.NewGuid();
+        var cashA = Guid.NewGuid(); var incomeA = Guid.NewGuid();
+        var cashB = Guid.NewGuid(); var incomeB = Guid.NewGuid();
+        await db.SeedAsync(a, cashA, incomeA); await db.SeedAsync(b, cashB, incomeB);
+        await db.OpenYearAsync(a, new(2026, 4, 1)); await db.OpenYearAsync(b, new(2026, 4, 1));
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddSingleton(db.Data);
+        builder.Services.AddScoped<PostgresUnitOfWork>();
+        builder.Services.AddScoped<Society.Application.IUnitOfWork>(s => s.GetRequiredService<PostgresUnitOfWork>());
+        builder.Services.AddScoped<ITransactionStore, PostgresTransactionStore>();
+        builder.Services.AddScoped<ILedgerPostingStore, PostgresLedgerPostingStore>();
+        builder.Services.AddSingleton<ITenantAccessVerifier>(new TestTenantAccess(a, b));
+        builder.Services.AddScoped<CreateTransactionDraftHandler>();
+        builder.Services.AddScoped<ReviseTransactionDraftHandler>();
+        builder.Services.AddScoped<ListTransactionsHandler>();
+        builder.Services.AddScoped<GetTransactionHandler>();
+        builder.Services.AddScoped<PostTransactionHandler>();
+        builder.Services.AddScoped<ReverseTransactionHandler>();
+        builder.Services.AddScoped<GetFiscalYearHandler>();
+        builder.Services.AddScoped<CloseFiscalYearHandler>();
+        builder.Services.AddScoped<ReopenFiscalYearHandler>();
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddProblemDetails();
+        builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, TestAuthentication>("test", _ => { });
+        builder.Services.AddAuthorization();
+        await using var app = builder.Build();
+        app.UseExceptionHandler(); app.UseStatusCodePages(); app.UseAuthentication(); app.UseAuthorization();
+        app.MapTransactionEndpoints(); app.MapLedgerPostingEndpoints();
+        await app.StartAsync();
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        const string root = "/api/v1/accounting/tenants/";
+        string Path(Guid tenant) => root + tenant + "/transactions";
+        async Task<HttpResponseMessage> Send(HttpMethod method, string path, string token, object? body = null, uint? version = null)
+        {
+            using var request = new HttpRequestMessage(method, path);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            if (version.HasValue) request.Headers.TryAddWithoutValidation("If-Match", $"\"{version}\"");
+            if (body is not null) request.Content = JsonContent.Create(body);
+            return await client.SendAsync(request);
+        }
+        object Draft(Guid cash, Guid income) => new { date = "2026-05-01", kind = "Income", amount = 25,
+            description = "Donation", settlementAccountId = cash, destinationAccountId = (Guid?)null,
+            allocations = new[] { new { accountId = income, amount = 25 } } };
+        using var createdA = await Send(HttpMethod.Post, Path(a), "a", Draft(cashA, incomeA));
+        using var createdB = await Send(HttpMethod.Post, Path(b), "b", Draft(cashB, incomeB));
+        Assert.Equal(HttpStatusCode.Created, createdA.StatusCode); Assert.Equal(HttpStatusCode.Created, createdB.StatusCode);
+        var idA = (await createdA.Content.ReadFromJsonAsync<Dictionary<string, Guid>>())!["id"];
+        var idB = (await createdB.Content.ReadFromJsonAsync<Dictionary<string, Guid>>())!["id"];
+        using var forbiddenRead = await Send(HttpMethod.Get, Path(b) + "/" + idB, "a");
+        using var forbiddenPost = await Send(HttpMethod.Post, Path(b) + "/" + idB + "/post", "a", version: 1);
+        using var missing = await Send(HttpMethod.Get, Path(a) + "/" + idB, "a");
+        Assert.Equal(HttpStatusCode.Forbidden, forbiddenRead.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, forbiddenPost.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        using var invalid = await Send(HttpMethod.Post, Path(a), "a", Draft(cashB, incomeB));
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        Assert.Equal("application/problem+json", invalid.Content.Headers.ContentType?.MediaType);
+        using var detail = await Send(HttpMethod.Get, Path(a) + "/" + idA, "a");
+        var version = uint.Parse(detail.Headers.ETag!.Tag.Trim('"'));
+
+        // Fail after the header and first line have been inserted.
+        await using (var fail = db.Data.CreateCommand("""
+            CREATE FUNCTION fail_second_line() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN IF NEW.line_number=2 THEN RAISE EXCEPTION 'injected failure'; END IF; RETURN NEW; END $$;
+            CREATE TRIGGER fail_second_line BEFORE INSERT ON journal_lines FOR EACH ROW EXECUTE FUNCTION fail_second_line();
+            """)) await fail.ExecuteNonQueryAsync();
+        using var failed = await Send(HttpMethod.Post, Path(a) + "/" + idA + "/post", "a", version: version);
+        Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
+        await using (var remove = db.Data.CreateCommand("DROP TRIGGER fail_second_line ON journal_lines; DROP FUNCTION fail_second_line()"))
+            await remove.ExecuteNonQueryAsync();
+        using var afterFailure = await Send(HttpMethod.Get, Path(a) + "/" + idA, "a");
+        Assert.Equal(detail.Headers.ETag, afterFailure.Headers.ETag);
+        await db.AssertNoTransactionJournalAsync(a, idA);
+
+        var responses = await Task.WhenAll(
+            Send(HttpMethod.Post, Path(a) + "/" + idA + "/post", "a", version: version),
+            Send(HttpMethod.Post, Path(a) + "/" + idA + "/post", "a", version: version));
+        try
+        {
+            Assert.Single(responses.Where(r => r.StatusCode == HttpStatusCode.NoContent));
+            var conflict = Assert.Single(responses.Where(r => r.StatusCode == HttpStatusCode.Conflict));
+            Assert.Equal("application/problem+json", conflict.Content.Headers.ContentType?.MediaType);
+        }
+        finally { foreach (var response in responses) response.Dispose(); }
+        await app.StopAsync();
+    }
+
+    private sealed class TestTenantAccess(Guid a, Guid b) : ITenantAccessVerifier
+    {
+        public Task<TenantPermission?> VerifyAsync(Guid tenantId, string authorization, CancellationToken ct) =>
+            Task.FromResult<TenantPermission?>((tenantId == a && authorization == "Bearer a") ||
+                (tenantId == b && authorization == "Bearer b") ? new(false, "write") : null);
+    }
+
+    private sealed class TestAuthentication(IOptionsMonitor<AuthenticationSchemeOptions> options,
+        ILoggerFactory logger, UrlEncoder encoder) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+    {
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+        {
+            var token = Request.Headers.Authorization.ToString();
+            if (token is not ("Bearer a" or "Bearer b")) return Task.FromResult(AuthenticateResult.NoResult());
+            var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, token)], Scheme.Name));
+            return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(principal, Scheme.Name)));
+        }
+    }
     [PostgresFact]
     public async Task Migration_drafts_concurrency_isolation_and_rollback()
     {
@@ -66,14 +207,60 @@ public sealed class LedgerPersistenceTests
 
     private sealed class WriteAccess : ITenantAccessVerifier
     {
+        public bool Admin { get; init; }
         public Task<TenantPermission?> VerifyAsync(Guid tenantId, string authorization, CancellationToken ct) =>
-            Task.FromResult<TenantPermission?>(new(false, "write"));
+            Task.FromResult<TenantPermission?>(new(Admin, "write"));
+    }
+
+    [PostgresFact]
+    public async Task Posting_reversal_and_year_controls_are_atomic_and_versioned()
+    {
+        await using var db = await LedgerSandbox.CreateAsync();
+        var tenant = Guid.NewGuid(); var cash = Guid.NewGuid(); var income = Guid.NewGuid();
+        await db.SeedAsync(tenant, cash, income);
+        var work = new PostgresUnitOfWork(db.Data);
+        var transactions = new PostgresTransactionStore(work);
+        var ledger = new PostgresLedgerPostingStore(work);
+        var writer = new WriteAccess();
+        var admin = new WriteAccess { Admin = true };
+        var date = new DateOnly(2026, 5, 1);
+        var command = new CreateTransactionDraft(tenant, date, TransactionKind.Income, 25, "Donation", cash, null, [new(income, 25)]);
+        var id = await new CreateTransactionDraftHandler(writer, transactions, work).HandleAsync(command, "", default);
+        var version = (await transactions.GetAsync(tenant, id, default))!.Summary.Version;
+        var post = new PostTransactionHandler(writer, transactions, ledger, work);
+        await Assert.ThrowsAsync<LedgerRuleException>(() => post.HandleAsync(new(tenant, id, version), "", default));
+        await db.OpenYearAsync(tenant, new(2026, 4, 1));
+        await post.HandleAsync(new(tenant, id, version), "", default);
+        var posted = (await transactions.GetAsync(tenant, id, default))!.Summary;
+        Assert.Equal(TransactionStatus.Posted, posted.Status);
+        await Assert.ThrowsAsync<LedgerConflictException>(() => post.HandleAsync(new(tenant, id, version), "", default));
+        await Assert.ThrowsAsync<LedgerAccessException>(() =>
+            new ReverseTransactionHandler(writer, transactions, ledger, work).HandleAsync(new(tenant, id, posted.Version, date), "", default));
+        await new ReverseTransactionHandler(admin, transactions, ledger, work)
+            .HandleAsync(new(tenant, id, posted.Version, date.AddDays(1)), "", default);
+        Assert.Equal(TransactionStatus.Reversed, (await transactions.GetAsync(tenant, id, default))!.Summary.Status);
+        await db.AssertJournalPairAsync(tenant, id);
+
+        var year = await new GetFiscalYearHandler(admin, ledger, work, TimeProvider.System).HandleAsync(new(tenant, date), "", default);
+        Assert.NotNull(year);
+        var close = new CloseFiscalYearHandler(admin, ledger, work);
+        await close.HandleAsync(new(tenant, year.Start, year.Version), "", default);
+        var closed = await new GetFiscalYearHandler(admin, ledger, work, TimeProvider.System).HandleAsync(new(tenant, date), "", default);
+        Assert.True(closed!.IsClosed);
+        var second = await new CreateTransactionDraftHandler(writer, transactions, work).HandleAsync(command, "", default);
+        var secondVersion = (await transactions.GetAsync(tenant, second, default))!.Summary.Version;
+        await Assert.ThrowsAsync<LedgerRuleException>(() => post.HandleAsync(new(tenant, second, secondVersion), "", default));
+        await Assert.ThrowsAsync<LedgerConflictException>(() =>
+            new ReopenFiscalYearHandler(close).HandleAsync(new(tenant, year.Start, year.Version), "", default));
+        await new ReopenFiscalYearHandler(close).HandleAsync(new(tenant, closed.Start, closed.Version), "", default);
+        await post.HandleAsync(new(tenant, second, secondVersion), "", default);
+        Assert.Equal(TransactionStatus.Posted, (await transactions.GetAsync(tenant, second, default))!.Summary.Status);
     }
 
     private sealed class LedgerSandbox(NpgsqlDataSource admin, NpgsqlDataSource data, string schema) : IAsyncDisposable
     {
         public NpgsqlDataSource Data => data;
-        public static async Task<LedgerSandbox> CreateAsync()
+        public static async Task<LedgerSandbox> CreateAsync(bool previousVersion = false)
         {
             var cs = Environment.GetEnvironmentVariable("SOCIETY_TEST_POSTGRES")!;
             var admin = NpgsqlDataSource.Create(cs);
@@ -85,7 +272,18 @@ public sealed class LedgerPersistenceTests
             {
                 await using var baseSchema = data.CreateCommand(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "accounting-schema.sql")));
                 await baseSchema.ExecuteNonQueryAsync();
-                await LedgerMigrationRunner.ApplyAsync(data, Path.Combine(AppContext.BaseDirectory, "Migrations"));
+                var migrations = Path.Combine(AppContext.BaseDirectory, "Migrations");
+                if (previousVersion)
+                {
+                    await using var previous = data.CreateCommand(await File.ReadAllTextAsync(Path.Combine(migrations, "001_ledger_transactions.sql")));
+                    await previous.ExecuteNonQueryAsync();
+                    await using var history = data.CreateCommand("""
+                        CREATE TABLE accounting_ledger_migrations(version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now());
+                        INSERT INTO accounting_ledger_migrations(version) VALUES ('001_ledger_transactions.sql');
+                        """);
+                    await history.ExecuteNonQueryAsync();
+                }
+                else await LedgerMigrationRunner.ApplyAsync(data, migrations);
                 return sandbox;
             }
             catch { await sandbox.DisposeAsync(); throw; }
@@ -107,6 +305,52 @@ public sealed class LedgerPersistenceTests
             cmd.Parameters.AddWithValue("cash", cash); cmd.Parameters.AddWithValue("income", income);
             await cmd.ExecuteNonQueryAsync();
             await transaction.CommitAsync();
+        }
+
+        public async Task OpenYearAsync(Guid tenant, DateOnly start)
+        {
+            await using var connection = await data.OpenConnectionAsync();
+            await using var transaction = await connection.BeginTransactionAsync();
+            await using var cmd = new NpgsqlCommand("""
+                SELECT set_config('app.tenant_id',@text,true);
+                INSERT INTO journal_entries(tenant_id,journal_id,entry_kind,entry_date,zero_balances)
+                VALUES (@tenant,@id,'opening',@start,true);
+                """, connection, transaction);
+            cmd.Parameters.AddWithValue("text", tenant.ToString()); cmd.Parameters.AddWithValue("tenant", tenant);
+            cmd.Parameters.AddWithValue("id", Guid.NewGuid()); cmd.Parameters.AddWithValue("start", start);
+            await cmd.ExecuteNonQueryAsync(); await transaction.CommitAsync();
+        }
+
+        public async Task AssertJournalPairAsync(Guid tenant, Guid id)
+        {
+            await using var connection = await data.OpenConnectionAsync();
+            await using var transaction = await connection.BeginTransactionAsync();
+            await using (var context = new NpgsqlCommand("SELECT set_config('app.tenant_id',@text,true)", connection, transaction))
+            { context.Parameters.AddWithValue("text", tenant.ToString()); await context.ExecuteNonQueryAsync(); }
+            await using var check = new NpgsqlCommand("""
+                SELECT count(*) FROM journal_entries original JOIN journal_entries reversal
+                  ON reversal.tenant_id=original.tenant_id AND reversal.reverses_journal_id=original.journal_id
+                JOIN journal_lines a ON a.tenant_id=original.tenant_id AND a.journal_id=original.journal_id
+                JOIN journal_lines b ON b.tenant_id=reversal.tenant_id AND b.journal_id=reversal.journal_id AND b.account_id=a.account_id
+                WHERE original.tenant_id=@tenant AND original.transaction_id=@id AND a.debit=b.credit AND a.credit=b.debit
+                """, connection, transaction);
+            check.Parameters.AddWithValue("tenant", tenant); check.Parameters.AddWithValue("id", id);
+            Assert.Equal(2L, await check.ExecuteScalarAsync());
+            await transaction.RollbackAsync();
+        }
+
+        public async Task AssertNoTransactionJournalAsync(Guid tenant, Guid id)
+        {
+            await using var connection = await data.OpenConnectionAsync();
+            await using var transaction = await connection.BeginTransactionAsync();
+            await using (var context = new NpgsqlCommand("SELECT set_config('app.tenant_id',@text,true)", connection, transaction))
+            { context.Parameters.AddWithValue("text", tenant.ToString()); await context.ExecuteNonQueryAsync(); }
+            await using var count = new NpgsqlCommand("""
+                SELECT count(*) FROM journal_entries WHERE tenant_id=@tenant AND transaction_id=@id
+                """, connection, transaction);
+            count.Parameters.AddWithValue("tenant", tenant); count.Parameters.AddWithValue("id", id);
+            Assert.Equal(0L, await count.ExecuteScalarAsync());
+            await transaction.RollbackAsync();
         }
 
         public async Task AssertRlsAsync(Guid tenant, Guid other)

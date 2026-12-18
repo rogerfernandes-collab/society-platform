@@ -30,4 +30,4 @@ public interface ITransactionStore
 }
 
 public sealed class LedgerAccessException() : Exception("Tenant accounting access is required.");
-public sealed class LedgerConflictException() : Exception("The draft changed or is no longer editable. Reload and review it.");
+public sealed class LedgerConflictException() : Exception("The transaction or financial year changed. Reload and review it.");

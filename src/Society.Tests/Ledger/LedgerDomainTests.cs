@@ -30,9 +30,26 @@ public sealed class LedgerDomainTests
         var entry = JournalEntry.Create(tenant, Guid.NewGuid(), new(2026, 5, 1), Year(), lines, 2);
         lines.Clear();
         Assert.Equal(2, entry.Lines.Count);
-        Assert.IsType<JournalEntryCreated>(Assert.Single(entry.Events));
+        Assert.IsType<JournalEntryCreated>(entry.Events[0]);
+        Assert.IsType<JournalPosted>(entry.Events[1]);
         Assert.Throws<LedgerRuleException>(() => JournalEntry.Create(tenant, Guid.NewGuid(), new(2026, 5, 1), Year(),
             [entry.Lines[0], JournalLine.Create(income, JournalSide.Credit, Money.Create(12m, 2))], 2));
+    }
+
+    [Fact]
+    public void Posted_journal_is_immutable_and_reversal_offsets_without_changing_original()
+    {
+        var date = new DateOnly(2026, 5, 1);
+        var entry = JournalEntry.Create(tenant, Guid.NewGuid(), date, Year(),
+            [JournalLine.Create(cash, JournalSide.Debit, Money.Create(10, 2)),
+             JournalLine.Create(income, JournalSide.Credit, Money.Create(10, 2))], 2);
+        Assert.Throws<LedgerRuleException>(() => entry.Post(Year(), 2));
+        Assert.Throws<LedgerRuleException>(() => entry.Reverse(date, Year(closed: true), 2));
+        var reversal = entry.Reverse(date.AddDays(1), Year(), 2);
+        Assert.Equal(entry.Id, reversal.ReversesJournalId);
+        Assert.Equal(JournalSide.Debit, entry.Lines[0].Side);
+        Assert.Equal(JournalSide.Credit, reversal.Lines[0].Side);
+        Assert.Throws<LedgerRuleException>(() => reversal.Reverse(date.AddDays(2), Year(), 2));
     }
 
     [Fact]

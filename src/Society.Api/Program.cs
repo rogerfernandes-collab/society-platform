@@ -36,6 +36,12 @@ builder.Services.AddScoped<CreateTransactionDraftHandler>();
 builder.Services.AddScoped<ReviseTransactionDraftHandler>();
 builder.Services.AddScoped<ListTransactionsHandler>();
 builder.Services.AddScoped<GetTransactionHandler>();
+builder.Services.AddScoped<ILedgerPostingStore, PostgresLedgerPostingStore>();
+builder.Services.AddScoped<PostTransactionHandler>();
+builder.Services.AddScoped<ReverseTransactionHandler>();
+builder.Services.AddScoped<GetFiscalYearHandler>();
+builder.Services.AddScoped<CloseFiscalYearHandler>();
+builder.Services.AddScoped<ReopenFiscalYearHandler>();
 builder.Services.AddHttpClient<ITenantAccessVerifier, HttpTenantAccessVerifier>(client =>
     client.BaseAddress = new Uri(builder.Configuration["TenantManagement:BaseUrl"] ?? "http://localhost:5110/"));
 builder.Services.AddProblemDetails(ApiProblems.Configure);
@@ -73,6 +79,7 @@ app.MapAccountingSettingsEndpoints();
 app.MapChartEndpoints();
 app.MapOpeningBalanceEndpoints();
 app.MapTransactionEndpoints();
+app.MapLedgerPostingEndpoints();
 
 var dataSource = app.Services.GetRequiredService<NpgsqlDataSource>();
 if (app.Environment.IsDevelopment() || migrateLedger)

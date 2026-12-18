@@ -1,6 +1,26 @@
 # Increment 3 — Manual transaction capture and ledger
 
-**Status:** 3A domain and 3B draft persistence implemented. Baseline verification remains open in [Phase 0](phase-0-refactor-baseline.md).
+**Status:** 3A–3D implemented. Baseline verification remains open in [Phase 0](phase-0-refactor-baseline.md).
+
+## 3D posting and year controls
+
+Under `/api/v1/accounting/tenants/{tenantId}`, use
+`POST /transactions/{id}/post` and `POST /transactions/{id}/reverse`.
+Reversal takes a date and requires Tenant Admin access. Posting requires Write
+or Tenant Admin access. Both require the quoted transaction version in
+`If-Match`. Reversal creates a separate offsetting journal and preserves the
+original. The reversal date must belong to an open year with an opening journal.
+
+`GET /fiscal-years` returns the current year, or the year containing the optional
+`date` query parameter. Tenant Admins use `POST /fiscal-years/{start}/close`
+or `/reopen` with the quoted year version in `If-Match`. An untouched year
+has version 0. Stale requests return 409. Closing locks the financial-year
+start configuration. Posting, reversal, and year changes serialize per tenant.
+
+The form's Save and post action first saves the draft, checks the saved snapshot,
+then posts with its version. If posting fails, the UI links to the saved draft
+for review. Apply migration `002_ledger_posting.sql` using the ledger migration
+runner before starting the updated API.
 
 ## 3B draft API and migrations
 

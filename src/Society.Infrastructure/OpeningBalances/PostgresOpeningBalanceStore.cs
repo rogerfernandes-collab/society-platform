@@ -72,6 +72,13 @@ public sealed class PostgresOpeningBalanceStore(NpgsqlDataSource dataSource, Pos
         }
         if (FinancialYear.StartContaining(expectedStart,month,day) != expectedStart ||
             input.FinancialYearStart != expectedStart) return (OpeningResult.Conflict,null);
+        await using (var closed = new NpgsqlCommand("""
+            SELECT EXISTS(SELECT 1 FROM fiscal_year_states WHERE tenant_id=@tenant AND start_date=@start AND is_closed)
+            """, c, tx))
+        {
+            closed.Parameters.AddWithValue("tenant", tenant); closed.Parameters.AddWithValue("start", expectedStart);
+            if ((bool)(await closed.ExecuteScalarAsync(ct))!) return (OpeningResult.Conflict, null);
+        }
         if (input.Lines is null || !OpeningBalancePolicy.IsBalanced(input.Lines,precision,input.ConfirmZeroBalances))
             return (OpeningResult.Invalid,null);
         if (await Read(c,tx,tenant,expectedStart,ct) is not null) return (OpeningResult.Conflict,null);

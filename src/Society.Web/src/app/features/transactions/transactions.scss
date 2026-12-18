@@ -1,0 +1,29 @@
+:host { display: block; color: #294638; }
+.page { width: min(100% - 40px, 1000px); margin: auto; padding: 36px 0; }
+.eyebrow { color: #648475; font-size: 10px; font-weight: 800; letter-spacing: .15em; margin-top: 12px; }
+h1 { font: 400 clamp(32px, 4vw, 44px) Georgia, serif; margin: 12px 0; }
+h2 { font: 400 23px Georgia, serif; margin: 0 0 10px; }
+p { font-size: 13px; line-height: 1.6; }
+.panel { margin: 20px 0; padding: 20px; background: white; border: 1px solid #e0e7df; border-radius: 10px; }
+.heading, .actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.heading { justify-content: space-between; }
+.grid, .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.filters { align-items: end; }
+.split { display: grid; grid-template-columns: minmax(150px, 2fr) minmax(90px, 1fr) auto; gap: 10px; align-items: end; margin: 12px 0; }
+label { display: grid; gap: 6px; font-size: 12px; font-weight: 600; }
+.description { margin-top: 14px; }
+input, select, textarea { box-sizing: border-box; width: 100%; padding: 9px; border: 1px solid #d5dfd7; border-radius: 6px; background: white; color: #294638; font: inherit; }
+button, .primary, .secondary { border: 0; border-radius: 6px; padding: 9px 13px; cursor: pointer; font: inherit; font-size: 13px; text-decoration: none; }
+button, .primary { background: #286247; color: white; }
+.secondary { background: #edf3ef; color: #315b47; }
+button:disabled { opacity: .5; cursor: default; }
+a { color: #286247; }
+.primary { color: white; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 10px 6px; border-bottom: 1px solid #e5e9df; }
+.pagination { margin-top: 12px; }
+.error { color: #963f32; }
+dl { display: grid; grid-template-columns: minmax(100px, 1fr) 2fr; gap: 8px; font-size: 13px; }
+dt { font-weight: 600; } dd { margin: 0; }
+@media (max-width: 600px) { .split { grid-template-columns: 1fr 1fr; } .split label:first-child { grid-column: span 2; } }
