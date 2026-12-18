@@ -1,6 +1,8 @@
 using Society.Application.AccountingSettings;
 using Society.Application.ChartOfAccounts;
+using Society.Application.OpeningBalances;
 using Society.Infrastructure.ChartOfAccounts;
+using Society.Infrastructure.OpeningBalances;
 using Society.Infrastructure.AccountingSettings;
 using Npgsql;
 using Society.Api.Endpoints;
@@ -16,6 +18,8 @@ builder.Services.AddScoped<IAccountingSettingsStore, PostgresAccountingSettingsS
 builder.Services.AddScoped<AccountingSettingsService>();
 builder.Services.AddScoped<IChartStore, PostgresChartStore>();
 builder.Services.AddScoped<ChartService>();
+builder.Services.AddScoped<IOpeningBalanceStore, PostgresOpeningBalanceStore>();
+builder.Services.AddScoped<OpeningBalanceService>();
 builder.Services.AddScoped<ITenantProfileStore, PostgresTenantProfileStore>();
 builder.Services.AddScoped<TenantProfileService>();
 builder.Services.AddHttpClient<ITenantAccessVerifier, HttpTenantAccessVerifier>(client =>
@@ -49,6 +53,7 @@ app.MapGet("/health/ready", async (NpgsqlDataSource db, CancellationToken ct) =>
 app.MapTenantProfileEndpoints();
 app.MapAccountingSettingsEndpoints();
 app.MapChartEndpoints();
+app.MapOpeningBalanceEndpoints();
 
 var dataSource = app.Services.GetRequiredService<NpgsqlDataSource>();
 await using (var command = dataSource.CreateCommand(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "accounting-schema.sql"))))

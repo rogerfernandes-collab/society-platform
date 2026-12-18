@@ -112,6 +112,12 @@ public sealed class PostgresChartStore(NpgsqlDataSource dataSource) : IChartStor
             cmd.Parameters.AddWithValue("tenant",tenant); cmd.Parameters.AddWithValue("id",id!.Value);
             if ((bool)(await cmd.ExecuteScalarAsync(ct) ?? false)) return (ChartResult.Conflict,null);
         }
+        if (existing is not null && (existing.Classification != input.Classification || existing.Code != input.Code))
+        {
+            await using var history = new NpgsqlCommand("SELECT EXISTS(SELECT 1 FROM journal_lines WHERE tenant_id=@tenant AND account_id=@id)",c,tx);
+            history.Parameters.AddWithValue("tenant",tenant); history.Parameters.AddWithValue("id",id!.Value);
+            if ((bool)(await history.ExecuteScalarAsync(ct) ?? false)) return (ChartResult.Conflict,null);
+        }
         var key = id ?? Guid.NewGuid();
         await using (var cmd = new NpgsqlCommand(id.HasValue ? """
             UPDATE ledger_accounts SET code=@code,name=@name,classification=@classification,report_group=@group,
@@ -140,6 +146,11 @@ public sealed class PostgresChartStore(NpgsqlDataSource dataSource) : IChartStor
         {
             check.Parameters.AddWithValue("tenant",tenant); check.Parameters.AddWithValue("id",id);
             if ((bool)(await check.ExecuteScalarAsync(ct) ?? false)) return ChartResult.Conflict;
+        }
+        await using (var history = new NpgsqlCommand("SELECT EXISTS(SELECT 1 FROM journal_lines WHERE tenant_id=@tenant AND account_id=@id)",c,tx))
+        {
+            history.Parameters.AddWithValue("tenant",tenant); history.Parameters.AddWithValue("id",id);
+            if ((bool)(await history.ExecuteScalarAsync(ct) ?? false)) return ChartResult.Conflict;
         }
         await using var cmd = new NpgsqlCommand("UPDATE ledger_accounts SET is_deleted=true,is_active=false,is_postable=false,version=version+1 WHERE tenant_id=@tenant AND account_id=@id",c,tx);
         cmd.Parameters.AddWithValue("tenant",tenant); cmd.Parameters.AddWithValue("id",id);

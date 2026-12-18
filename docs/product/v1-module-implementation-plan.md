@@ -1,6 +1,6 @@
 # V1 module implementation plan
 
-**Status:** Increment 1A, Phase 2A settings and Phase 2B chart management are implemented for local verification. Opening journals are next.
+**Status:** Increment 1A and Phases 2A–2C are implemented for local verification. Manual transactions and ledger posting are next.
 
 ## Current implementation checkpoint (2026-12-15)
 
@@ -65,6 +65,14 @@ Suggested backend modules:
 - Deletion sets a flag and preserves the account. System-controlled accounts and accounts used as defaults cannot be deleted. 3310 and 4220 remain protected and non-postable pending the relevant system or accountant workflow.
 - Account changes use version checks. Tenant chart data is protected by PostgreSQL RLS and tenant-aware foreign keys. Normal debit/credit sides are defined by classification, including accumulated depreciation as credit.
 - The opening journal and transaction posting are still pending. The posting increment must enforce account eligibility and retain historical references.
+
+#### Phase 2C — Opening balances
+
+- Tenant Admins post one opening journal dated at the current financial-year start. Members can view the posted journal.
+- Use active balance-sheet accounts, including the system-controlled accumulated-results account for opening surplus or deficit. Income and expense accounts are excluded.
+- Each account appears once with a debit or credit at the configured precision. Totals must balance. An explicit zero-balance confirmation creates an empty opening journal.
+- Posting, journal lines and the financial-year lock are saved in one transaction. Duplicate submissions are rejected. Referenced accounts cannot be deleted or recoded.
+- Posted opening journals are immutable in this increment. Correction and reversal workflows remain for Increment 3. Future normal posting must require an opening journal for the relevant financial year.
 
 ### Increment 3 — Manual transaction capture and ledger
 

@@ -8,6 +8,7 @@
       <a [routerLink]="['/tenant', id, 'profile']" routerLinkActive="active">Organisation profile</a>
       <a [routerLink]="['/tenant', id, 'settings']" routerLinkActive="active">Accounting settings</a>
       <a [routerLink]="['/tenant', id, 'chart']" routerLinkActive="active">Chart of Accounts</a>
+      <a [routerLink]="['/tenant', id, 'opening-balances']" routerLinkActive="active">Opening balances</a>
       @if (canManageUsers()) {
         <a [routerLink]="['/tenant', id, 'users']" routerLinkActive="active">User Administration</a>
       }

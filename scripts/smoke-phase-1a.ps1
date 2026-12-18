@@ -102,6 +102,35 @@ try {
     Invoke-RestMethod -Method Delete -Uri "$chartUrl/accounts/$($account.accountId)?version=$($account.version)" -Headers $headers | Out-Null
     $chart = Invoke-RestMethod -Uri $chartUrl -Headers $headers
     if (-not ($chart.accounts | Where-Object { $_.accountId -eq $account.accountId -and $_.isDeleted })) { throw 'Account soft deletion did not persist.' }
+    $openingUrl = "http://localhost:5100/api/v1/accounting/tenants/$tenantId/opening-balances"
+    $opening = Invoke-RestMethod -Uri $openingUrl -Headers $headers
+    if ($opening.journal) { throw 'Unexpected opening journal.' }
+    $cash = $chart.accounts | Where-Object code -eq '1110'
+    $fund = $chart.accounts | Where-Object code -eq '3110'
+    $invalidOpening = @{
+        financialYearStart=$opening.financialYearStart; confirmZeroBalances=$false
+        lines=@(@{ accountId=$cash.accountId; debit='100.25'; credit='0' },
+                @{ accountId=$fund.accountId; debit='0'; credit='99' })
+    } | ConvertTo-Json -Depth 5
+    try {
+        Invoke-RestMethod -Method Post -Uri $openingUrl -Headers $headers -ContentType 'application/json' -Body $invalidOpening | Out-Null
+        throw 'An unbalanced opening journal unexpectedly posted.'
+    } catch { if ([int]$_.Exception.Response.StatusCode -ne 400) { throw } }
+    $openingBody = @{
+        financialYearStart=$opening.financialYearStart; confirmZeroBalances=$false
+        lines=@(@{ accountId=$cash.accountId; debit='100.25'; credit='0' },
+                @{ accountId=$fund.accountId; debit='0'; credit='100.25' })
+    } | ConvertTo-Json -Depth 5
+    $journal = Invoke-RestMethod -Method Post -Uri $openingUrl -Headers $headers -ContentType 'application/json' -Body $openingBody
+    if ($journal.lines.Count -ne 2 -or $journal.financialYearStart -ne $opening.financialYearStart) { throw 'Opening journal did not post.' }
+    try {
+        Invoke-RestMethod -Method Post -Uri $openingUrl -Headers $headers -ContentType 'application/json' -Body $openingBody | Out-Null
+        throw 'Duplicate opening journal unexpectedly posted.'
+    } catch { if ([int]$_.Exception.Response.StatusCode -ne 409) { throw } }
+    try {
+        Invoke-RestMethod -Method Delete -Uri "$chartUrl/accounts/$($cash.accountId)?version=$($cash.version)" -Headers $headers | Out-Null
+        throw 'A journal-referenced account was unexpectedly deleted.'
+    } catch { if ([int]$_.Exception.Response.StatusCode -ne 409) { throw } }
     $settingsUrl = "http://localhost:5100/api/v1/accounting/tenants/$tenantId/settings"
     $accountingSettings = Invoke-RestMethod -Uri $settingsUrl -Headers $headers
     if ($accountingSettings.financialYearStartMonth -ne 4 -or $accountingSettings.financialYearStartDay -ne 1 -or $accountingSettings.amountDecimalPlaces -ne 2) {
@@ -207,7 +236,7 @@ finally {
     if ($tenantId) {
         $id = ([guid]$tenantId).ToString()
         Invoke-LocalSql 'society_control_plane' "DELETE FROM identity_provisioning_outbox WHERE tenant_id='$id'; DELETE FROM provisioning_outbox WHERE tenant_id='$id'; DELETE FROM tenant_memberships WHERE tenant_id='$id'; DELETE FROM tenant_invitations WHERE tenant_id='$id'; DELETE FROM tenants WHERE tenant_id='$id';" | Out-Null
-        Invoke-LocalSql 'society_accounting' "DELETE FROM tenant_transaction_account_defaults WHERE tenant_id='$id'; DELETE FROM ledger_accounts WHERE tenant_id='$id'; DELETE FROM tenant_chart_state WHERE tenant_id='$id'; DELETE FROM tenant_accounting_settings WHERE tenant_id='$id'; DELETE FROM tenant_registrations WHERE tenant_id='$id'; DELETE FROM tenant_contacts WHERE tenant_id='$id'; DELETE FROM tenant_addresses WHERE tenant_id='$id'; DELETE FROM tenant_profiles WHERE tenant_id='$id'; DELETE FROM accounting_tenants WHERE tenant_id='$id';" | Out-Null
+        Invoke-LocalSql 'society_accounting' "DELETE FROM journal_lines WHERE tenant_id='$id'; DELETE FROM journal_entries WHERE tenant_id='$id'; DELETE FROM tenant_transaction_account_defaults WHERE tenant_id='$id'; DELETE FROM ledger_accounts WHERE tenant_id='$id'; DELETE FROM tenant_chart_state WHERE tenant_id='$id'; DELETE FROM tenant_accounting_settings WHERE tenant_id='$id'; DELETE FROM tenant_registrations WHERE tenant_id='$id'; DELETE FROM tenant_contacts WHERE tenant_id='$id'; DELETE FROM tenant_addresses WHERE tenant_id='$id'; DELETE FROM tenant_profiles WHERE tenant_id='$id'; DELETE FROM accounting_tenants WHERE tenant_id='$id';" | Out-Null
     }
     if ($subject) { Invoke-LocalSql 'society_control_plane' "DELETE FROM product_admin_assignments WHERE identity_subject='$subject';" | Out-Null }
     if ($adminHeaders) {

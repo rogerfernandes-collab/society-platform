@@ -226,3 +226,33 @@ BEGIN
     EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (tenant_id = nullif(current_setting(''app.tenant_id'', true), '''')::uuid) WITH CHECK (tenant_id = nullif(current_setting(''app.tenant_id'', true), '''')::uuid)', tbl);
   END LOOP;
 END $$;
+
+-- Posted journal foundation. Phase 2C creates opening entries only.
+CREATE TABLE IF NOT EXISTS journal_entry_kinds (code varchar(20) PRIMARY KEY);
+INSERT INTO journal_entry_kinds VALUES ('opening') ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS journal_entries (
+    tenant_id uuid NOT NULL REFERENCES accounting_tenants(tenant_id),
+    journal_id uuid NOT NULL, entry_kind varchar(20) NOT NULL REFERENCES journal_entry_kinds(code),
+    entry_date date NOT NULL, zero_balances boolean NOT NULL DEFAULT false,
+    posted_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY(tenant_id,journal_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_opening_journal_year ON journal_entries(tenant_id,entry_date) WHERE entry_kind='opening';
+CREATE TABLE IF NOT EXISTS journal_lines (
+    tenant_id uuid NOT NULL, journal_id uuid NOT NULL, line_number integer NOT NULL CHECK (line_number > 0),
+    account_id uuid NOT NULL, debit numeric(18,4) NOT NULL DEFAULT 0, credit numeric(18,4) NOT NULL DEFAULT 0,
+    PRIMARY KEY(tenant_id,journal_id,line_number), UNIQUE(tenant_id,journal_id,account_id),
+    FOREIGN KEY(tenant_id,journal_id) REFERENCES journal_entries(tenant_id,journal_id),
+    FOREIGN KEY(tenant_id,account_id) REFERENCES ledger_accounts(tenant_id,account_id),
+    CHECK ((debit > 0 AND credit = 0) OR (credit > 0 AND debit = 0))
+);
+DO $$
+DECLARE tbl text;
+BEGIN
+  FOREACH tbl IN ARRAY ARRAY['journal_entries','journal_lines'] LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', tbl);
+    EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', tbl);
+    EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', tbl);
+    EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (tenant_id = nullif(current_setting(''app.tenant_id'', true), '''')::uuid) WITH CHECK (tenant_id = nullif(current_setting(''app.tenant_id'', true), '''')::uuid)', tbl);
+  END LOOP;
+END $$;
