@@ -18,6 +18,9 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\Society.TenantManagement.ProvisioningWorker\DeliveryHandling.cs" Link="Worker/DeliveryHandling.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Society.TenantManagement.Application\Society.TenantManagement.Application.csproj" />
     <ProjectReference Include="..\Society.TenantManagement.Domain\Society.TenantManagement.Domain.csproj" />
     <ProjectReference Include="..\Society.TenantManagement.Infrastructure\Society.TenantManagement.Infrastructure.csproj" />

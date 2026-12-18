@@ -5,6 +5,25 @@ namespace Society.TenantManagement.Tests.Directory;
 
 public sealed class TenantDomainTests
 {
+    [Fact]
+    public void Restore_InvalidIdentityOrState_RejectsAggregate()
+    {
+        Assert.Throws<TenantTransitionException>(() => Tenant.Restore(Guid.Empty, TenantStatus.Active, TenantProvisioningStatus.Complete, 1));
+        Assert.Throws<TenantTransitionException>(() => Tenant.Restore(Guid.NewGuid(), (TenantStatus)99, TenantProvisioningStatus.Complete, 1));
+        Assert.Throws<TenantTransitionException>(() => Tenant.Restore(Guid.NewGuid(), TenantStatus.Active, TenantProvisioningStatus.Complete, 0));
+    }
+
+    [Fact]
+    public void SetDisabled_ActiveTenant_RequiresValidTransition()
+    {
+        var tenant = Tenant.Restore(Guid.NewGuid(), TenantStatus.Active, TenantProvisioningStatus.Complete, 1);
+        Assert.Null(typeof(Tenant).GetProperty(nameof(Tenant.Status))!.GetSetMethod());
+        Assert.Throws<TenantTransitionException>(() => tenant.SetDisabled(false));
+        tenant.SetDisabled(true);
+        Assert.Equal(TenantStatus.Disabled, tenant.Status);
+        Assert.Throws<TenantTransitionException>(tenant.RetryProvisioning);
+    }
+
     [Theory]
     [InlineData(TenantProvisioningStatus.Complete, TenantStatus.Active)]
     [InlineData(TenantProvisioningStatus.Pending, TenantStatus.Pending)]
