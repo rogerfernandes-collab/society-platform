@@ -23,6 +23,50 @@ namespace Society.TenantManagement.Tests.Infrastructure;
 public sealed class LedgerPersistenceTests
 {
     [PostgresFact]
+    public async Task LedgerMigration_PostingVersion_AppliesReportingIndexOnce()
+    {
+        await using var db = await LedgerSandbox.CreateAsync(postingVersion: true);
+        var migrations = Path.Combine(AppContext.BaseDirectory, "Migrations");
+        await LedgerMigrationRunner.ApplyAsync(db.Data, migrations);
+        await LedgerMigrationRunner.ApplyAsync(db.Data, migrations);
+        await LedgerMigrationRunner.VerifyAsync(db.Data);
+        await using var history = db.Data.CreateCommand("SELECT count(*) FROM accounting_ledger_migrations WHERE version='003_reporting_index.sql'");
+        Assert.Equal(1L, await history.ExecuteScalarAsync());
+    }
+    [PostgresFact]
+    public async Task ReadReport_PostedAndDraftAcrossTenants_IncludesOnlyOwnPostedAmounts()
+    {
+        await using var db = await LedgerSandbox.CreateAsync();
+        var a = Guid.NewGuid(); var b = Guid.NewGuid();
+        var cashA = Guid.NewGuid(); var incomeA = Guid.NewGuid();
+        var cashB = Guid.NewGuid(); var incomeB = Guid.NewGuid();
+        await db.SeedAsync(a, cashA, incomeA); await db.SeedAsync(b, cashB, incomeB);
+        await db.OpenYearAsync(a, new(2026, 4, 1)); await db.OpenYearAsync(b, new(2026, 4, 1));
+        var work = new PostgresUnitOfWork(db.Data);
+        var store = new PostgresTransactionStore(work);
+        var ledger = new PostgresLedgerPostingStore(work);
+        var access = new WriteAccess();
+        async Task Create(Guid tenant, Guid cash, Guid income, decimal amount, bool post)
+        {
+            var id = await new CreateTransactionDraftHandler(access, store, work).HandleAsync(
+                new(tenant, new(2026, 5, 1), TransactionKind.Income, amount, "Report test", cash, null, [new(income, amount)]), "", default);
+            if (post)
+            {
+                var version = (await store.GetAsync(tenant, id, default))!.Summary.Version;
+                await new PostTransactionHandler(access, store, ledger, work).HandleAsync(new(tenant, id, version), "", default);
+            }
+        }
+        await Create(a, cashA, incomeA, 25, true);
+        await Create(a, cashA, incomeA, 99, false);
+        await Create(b, cashB, incomeB, 80, true);
+        var reader = new Society.Infrastructure.Reporting.PostgresFinancialReportReader(db.Data);
+        var query = new Society.Application.Reporting.FinancialReportQuery(a,
+            Society.Application.Reporting.FinancialReportKind.IncomeExpense, new(2026, 4, 1), new(2026, 6, 1));
+        var report = await new Society.Application.Reporting.GetFinancialReportHandler(reader).HandleAsync(query, default);
+        Assert.Equal(25m, report.CurrentIncome);
+        Assert.DoesNotContain(report.Rows, r => r.AccountId == incomeB);
+    }
+    [PostgresFact]
     public async Task LedgerMigration_PreviousVersion_PreservesDraftsAndAddsPostingSchema()
     {
         await using var db = await LedgerSandbox.CreateAsync(previousVersion: true);
@@ -260,7 +304,7 @@ public sealed class LedgerPersistenceTests
     private sealed class LedgerSandbox(NpgsqlDataSource admin, NpgsqlDataSource data, string schema) : IAsyncDisposable
     {
         public NpgsqlDataSource Data => data;
-        public static async Task<LedgerSandbox> CreateAsync(bool previousVersion = false)
+        public static async Task<LedgerSandbox> CreateAsync(bool previousVersion = false, bool postingVersion = false)
         {
             var cs = Environment.GetEnvironmentVariable("SOCIETY_TEST_POSTGRES")!;
             var admin = NpgsqlDataSource.Create(cs);
@@ -273,7 +317,7 @@ public sealed class LedgerPersistenceTests
                 await using var baseSchema = data.CreateCommand(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "accounting-schema.sql")));
                 await baseSchema.ExecuteNonQueryAsync();
                 var migrations = Path.Combine(AppContext.BaseDirectory, "Migrations");
-                if (previousVersion)
+                if (previousVersion || postingVersion)
                 {
                     await using var previous = data.CreateCommand(await File.ReadAllTextAsync(Path.Combine(migrations, "001_ledger_transactions.sql")));
                     await previous.ExecuteNonQueryAsync();
@@ -282,6 +326,13 @@ public sealed class LedgerPersistenceTests
                         INSERT INTO accounting_ledger_migrations(version) VALUES ('001_ledger_transactions.sql');
                         """);
                     await history.ExecuteNonQueryAsync();
+                    if (postingVersion)
+                    {
+                        await using var posting = data.CreateCommand(await File.ReadAllTextAsync(Path.Combine(migrations, "002_ledger_posting.sql")));
+                        await posting.ExecuteNonQueryAsync();
+                        await using var record = data.CreateCommand("INSERT INTO accounting_ledger_migrations(version) VALUES ('002_ledger_posting.sql')");
+                        await record.ExecuteNonQueryAsync();
+                    }
                 }
                 else await LedgerMigrationRunner.ApplyAsync(data, migrations);
                 return sandbox;

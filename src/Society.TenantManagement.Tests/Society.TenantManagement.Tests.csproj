@@ -18,6 +18,9 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
+    <Content Include="..\Society.Api\Migrations\*.sql" Link="Migrations\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <Compile Include="..\Society.TenantManagement.ProvisioningWorker\DeliveryHandling.cs" Link="Worker/DeliveryHandling.cs" />
   </ItemGroup>
   <ItemGroup>
