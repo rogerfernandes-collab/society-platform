@@ -6,6 +6,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { TenantApiService, TenantSummary } from '../core/tenant-api.service';
+import { uiErrorMessage } from '../core/problem-details';
 
 @Component({
   selector: 'app-tenant-directory',
@@ -17,7 +18,7 @@ export class TenantDirectoryComponent implements OnInit, OnDestroy {
   readonly tenants = signal<TenantSummary[]>([]);
   readonly loading = signal(true);
   readonly loadError = signal(false);
-  readonly actionError = signal(false);
+  readonly actionError = signal('');
   readonly actionPending = signal<string | null>(null);
   private refreshTimer?: ReturnType<typeof setInterval>;
   search = '';
@@ -40,11 +41,12 @@ export class TenantDirectoryComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void { if (this.refreshTimer) clearInterval(this.refreshTimer); }
 
   changeLifecycle(tenant: TenantSummary, action: 'disable' | 'reactivate' | 'retry-provisioning'): void {
-    this.actionError.set(false);
+    this.actionError.set('');
+    if (!tenant.version) { this.actionError.set('Reload the tenant directory before making changes.'); return; }
     this.actionPending.set(tenant.tenantId);
-    this.tenantApi.changeTenantLifecycle(tenant.tenantId, action).subscribe({
+    this.tenantApi.changeTenantLifecycle(tenant.tenantId, action, tenant.version).subscribe({
       next: () => { this.actionPending.set(null); this.retry(); },
-      error: () => { this.actionPending.set(null); this.actionError.set(true); this.retry(); },
+      error: (error: unknown) => { this.actionPending.set(null); this.actionError.set(uiErrorMessage(error, 'Tenant status could not be changed. Reload and review.')); this.retry(); },
     });
   }
 
@@ -60,6 +62,9 @@ export class TenantDirectoryComponent implements OnInit, OnDestroy {
   retry(): void {
     this.loading.set(true);
     this.loadError.set(false);
-    this.ngOnInit();
+    this.tenantApi.listTenants().subscribe({
+      next: tenants => { this.tenants.set(tenants); this.loading.set(false); },
+      error: () => { this.loadError.set(true); this.loading.set(false); },
+    });
   }
 }

@@ -1,3 +1,4 @@
+import { uiErrorMessage } from '../core/problem-details';
 import { Component, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -36,8 +37,8 @@ export class CreateTenantComponent {
     this.saving.set(true);
     this.tenantApi.createTenant(this.form.getRawValue()).subscribe({
       next: () => { void this.router.navigate(['/admin/tenants']); },
-      error: () => {
-        this.apiError.set('We could not provision this tenant. Your entries are still here; check the details and try again.');
+      error: (error: unknown) => {
+        this.apiError.set(uiErrorMessage(error, 'We could not provision this tenant. Your entries are still here; check the details and try again.'));
         this.saving.set(false);
       },
     });

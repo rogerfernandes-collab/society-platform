@@ -45,7 +45,7 @@
     </div>
   }
   @if (actionError()) {
-    <div class="connection-notice" role="alert">The tenant action could not be completed. Refresh and try again.</div>
+    <div class="connection-notice" role="alert">{{ actionError() }}</div>
   }
 
   @if (loading()) {

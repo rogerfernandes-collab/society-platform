@@ -2,6 +2,7 @@ import { Component, OnInit, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { TenantApiService, TenantProfile } from '../core/tenant-api.service';
+import { ApiHttpError, uiErrorMessage } from '../core/problem-details';
 
 @Component({
   selector: 'app-tenant-profile',
@@ -18,9 +19,9 @@ import { TenantApiService, TenantProfile } from '../core/tenant-api.service';
         @if (canManageUsers()) { <a class="users-link" [routerLink]="['/tenant', tenantId, 'users']">Manage users and invitations →</a> }
         <p>These details are stored in the Accounting database and are visible only to authorised members of this organisation.</p>
         @if (saved()) { <div class="notice">Profile saved.</div> }
-        @if (saveError()) { <div class="notice error" role="alert">Profile could not be saved. Check required fields and try again.</div> }
+        @if (saveError()) { <div class="notice error" role="alert">{{ saveError() }} <button type="button" (click)="load()">Reload profile</button></div> }
         <form (ngSubmit)="save()">
-          <fieldset [disabled]="!canManageUsers()">
+          <fieldset [disabled]="!canManageUsers() || saving()">
           <label>Organisation name<input name="displayName" [(ngModel)]="displayName" required maxlength="160"></label>
           <label>Organisation type<select name="entityType" [(ngModel)]="entityType"><option value="trust">Trust</option><option value="society">Society</option></select></label>
           <h2>Registration</h2>
@@ -52,7 +53,8 @@ import { TenantApiService, TenantProfile } from '../core/tenant-api.service';
   `],
 })
 export class TenantProfileComponent implements OnInit {
-  readonly loading = signal(true); readonly error = signal(false); readonly saving = signal(false); readonly saved = signal(false); readonly saveError = signal(false);
+  readonly loading = signal(true); readonly error = signal(false); readonly saving = signal(false); readonly saved = signal(false); readonly saveError = signal('');
+  private version = 0;
   readonly canManageUsers = signal(false);
   readonly tenantId: string;
   displayName = ''; entityType: 'trust' | 'society' = 'society';
@@ -66,30 +68,43 @@ export class TenantProfileComponent implements OnInit {
 
   ngOnInit(): void {
     this.api.getTenantAccess(this.tenantId).subscribe({ next: (access) => this.canManageUsers.set(access.isTenantAdmin), error: () => this.canManageUsers.set(false) });
+    this.load();
+  }
+
+  load(): void {
+    this.loading.set(true); this.error.set(false); this.saveError.set('');
     this.api.getProfile(this.tenantId).subscribe({
       next: (profile) => { this.loadProfile(profile); this.loading.set(false); },
-      error: (error: { status?: number }) => {
-        if (error.status === 404) this.loading.set(false);
+      error: (error: unknown) => {
+        if (error instanceof ApiHttpError && error.status === 404) this.loading.set(false);
         else { this.error.set(true); this.loading.set(false); }
       },
     });
   }
 
   save(): void {
+    if (!this.version || this.saving()) { this.saveError.set('Reload the profile before saving.'); return; }
     if (!this.displayName.trim() || !this.registrationType || !this.registrationNumber.trim() || !this.registeringAuthority.trim() || !this.registrationDate) {
-      this.saveError.set(true); return;
+      this.saveError.set('Enter the organisation name and complete the registration details.'); return;
     }
-    this.saving.set(true); this.saved.set(false); this.saveError.set(false);
+    this.saving.set(true); this.saved.set(false); this.saveError.set('');
     const addresses = this.addressLine1.trim() ? [{ addressKind: 'registered', addressLine1: this.addressLine1, addressLine2: this.addressLine2 || null, city: this.city, state: this.state, postalCode: this.postalCode, country: 'India' }] : [];
     const contacts = this.contactName.trim() ? [{ contactKind: 'primary', name: this.contactName, email: this.contactEmail || null, phone: this.contactPhone || null }] : [];
     const registrations = this.registrationType ? [{ registrationType: this.registrationType, registrationNumber: this.registrationNumber, registeringAuthority: this.registeringAuthority, registrationDate: this.registrationDate }] : [];
-    this.api.saveProfile(this.tenantId, { displayName: this.displayName, entityType: this.entityType, addresses, contacts, registrations }).subscribe({
-      next: () => { this.saving.set(false); this.saved.set(true); },
-      error: () => { this.saving.set(false); this.saveError.set(true); },
+    this.api.saveProfile(this.tenantId, { displayName: this.displayName, entityType: this.entityType, addresses, contacts, registrations, version: this.version }).subscribe({
+      next: () => {
+        this.saved.set(true);
+        this.api.getProfile(this.tenantId).subscribe({
+          next: profile => { this.loadProfile(profile); this.saving.set(false); },
+          error: () => { this.saving.set(false); this.saveError.set('Saved successfully. Reload the page before making further changes.'); this.version = 0; },
+        });
+      },
+      error: (error: unknown) => { this.saving.set(false); this.saveError.set(uiErrorMessage(error, 'Profile could not be saved. Check the details and try again.')); },
     });
   }
 
   private loadProfile(profile: TenantProfile): void {
+    this.version = profile.version;
     this.displayName = profile.displayName; this.entityType = profile.entityType;
     const address = profile.addresses[0]; if (address) { this.addressLine1 = address.addressLine1; this.addressLine2 = address.addressLine2 ?? ''; this.city = address.city; this.state = address.state; this.postalCode = address.postalCode; }
     const contact = profile.contacts[0]; if (contact) { this.contactName = contact.name; this.contactEmail = contact.email ?? ''; this.contactPhone = contact.phone ?? ''; }

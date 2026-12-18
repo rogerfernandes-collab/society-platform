@@ -1,3 +1,4 @@
+import { uiErrorMessage } from '../core/problem-details';
 import { Component, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
@@ -136,8 +137,8 @@ export class OpeningBalancesComponent implements OnInit {
     this.api.post(this.tenantId, { financialYearStart: v.financialYearStart, confirmZeroBalances: this.zero,
       lines: this.lines.map(l => ({ accountId: l.accountId, debit: l.debit.trim() || '0', credit: l.credit.trim() || '0' })) }).subscribe({
       next: () => { this.busy.set(false); this.load(); },
-      error: (e: { status?: number; error?: { message?: string } }) => {
-        this.busy.set(false); this.error.set(e.error?.message ?? 'Posting failed. Reload and review.');
+      error: (error: unknown) => {
+        this.busy.set(false); this.error.set(uiErrorMessage(error, 'Posting failed. Reload and review.'));
       },
     });
   }

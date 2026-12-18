@@ -2,6 +2,7 @@ import { Component, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TenantApiService, AccountingSettings, AccountingSettingsUpdate } from '../core/tenant-api.service';
+import { uiErrorMessage } from '../core/problem-details';
 
 @Component({
   selector: 'app-accounting-settings',
@@ -87,10 +88,9 @@ export class AccountingSettingsComponent implements OnInit {
     };
     this.api.saveAccountingSettings(this.tenantId, input).subscribe({
       next: s => { this.apply(s); this.saving.set(false); this.saved.set(true); },
-      error: (e: { status?: number }) => {
+      error: (error: unknown) => {
         this.saving.set(false);
-        this.error.set(e.status === 409 ? 'Settings changed or dates are locked. Reload to review.' :
-          e.status === 400 ? 'Choose a valid annual start date and precision of 2 or 4.' : 'Settings could not be saved.');
+        this.error.set(uiErrorMessage(error, 'Settings could not be saved.'));
       },
     });
   }

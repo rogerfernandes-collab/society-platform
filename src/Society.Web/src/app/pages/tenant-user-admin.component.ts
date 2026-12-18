@@ -1,3 +1,4 @@
+import { uiErrorMessage } from '../core/problem-details';
 import { OnboardingLinkComponent } from './onboarding-link.component';
 import { Component, OnDestroy, OnInit, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -138,7 +139,7 @@ export class TenantUserAdminComponent implements OnInit, OnDestroy {
         }
         this.load();
       },
-      error: (error: { status?: number }) => { this.busy.set(false); this.actionError.set(error.status === 409 ? 'An active user or pending invitation already uses this email.' : 'Invitation could not be saved. Check the details and try again.'); },
+      error: (error: unknown) => { this.busy.set(false); this.actionError.set(uiErrorMessage(error, 'Invitation could not be saved. Check the details and try again.')); },
     });
   }
 
@@ -196,9 +197,9 @@ export class TenantUserAdminComponent implements OnInit, OnDestroy {
     this.busy.set(true); this.actionError.set(''); this.notice.set('');
     request.subscribe({
       next: () => { this.busy.set(false); this.notice.set(success); this.load(); },
-      error: (error: { status?: number; error?: { message?: string } }) => {
+      error: (error: unknown) => {
         this.busy.set(false);
-        this.actionError.set(error.error?.message ?? (error.status === 403 ? 'Your Tenant Admin permission is required for this action.' : 'The change could not be saved. Refresh the user list and try again.'));
+        this.actionError.set(uiErrorMessage(error, 'The change could not be saved. Refresh the user list and try again.'));
         this.load();
       },
     });

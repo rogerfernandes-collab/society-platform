@@ -4,12 +4,13 @@ import { provideRouter } from '@angular/router';
 import { routes } from './app.routes';
 import { RuntimeConfigService } from './core/runtime-config.service';
 import { authInterceptor } from './core/auth.interceptor';
+import { problemDetailsInterceptor } from './core/problem-details.interceptor';
 
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
     provideRouter(routes),
-    provideHttpClient(withInterceptors([authInterceptor])),
+    provideHttpClient(withInterceptors([problemDetailsInterceptor, authInterceptor])),
     provideAppInitializer(() => {
       const runtimeConfig = inject(RuntimeConfigService);
       return runtimeConfig.load();

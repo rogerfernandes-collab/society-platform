@@ -1,3 +1,4 @@
+import { uiErrorMessage } from '../core/problem-details';
 import { Component, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
@@ -164,8 +165,8 @@ export class ChartOfAccountsComponent implements OnInit {
     this.busy.set(true); this.error.set(''); this.message.set('');
     request.subscribe({
       next: () => { this.busy.set(false); this.message.set(success); after?.(); this.load(); },
-      error: (e: { error?: { message?: string } }) => {
-        this.busy.set(false); this.error.set(e.error?.message ?? 'Change could not be saved. Reload and review.');
+      error: (error: unknown) => {
+        this.busy.set(false); this.error.set(uiErrorMessage(error, 'Change could not be saved. Reload and review.'));
         this.load();
       },
     });
