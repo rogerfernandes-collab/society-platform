@@ -1,0 +1,12 @@
+{
+  "profiles": {
+    "Society.Gateway": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:53290;http://localhost:53291"
+    }
+  }
+}
