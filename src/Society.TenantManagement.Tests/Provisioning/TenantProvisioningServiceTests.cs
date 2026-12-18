@@ -54,8 +54,8 @@ public sealed class TenantProvisioningServiceTests
     {
         public Lease? Lease { get; init; }
         public Task<IProvisioningLease?> ClaimAsync(Guid messageId, CancellationToken ct) => Task.FromResult<IProvisioningLease?>(Lease);
-        public Task<bool> SetDisabledAsync(Guid tenantId, bool disabled, CancellationToken ct) => Task.FromResult(true);
-        public Task<bool> RetryAsync(Guid tenantId, CancellationToken ct) => Task.FromResult(true);
+        public Task<bool> SetDisabledAsync(Guid tenantId, bool disabled, uint version, CancellationToken ct) => Task.FromResult(true);
+        public Task<bool> RetryAsync(Guid tenantId, uint version, CancellationToken ct) => Task.FromResult(true);
     }
     private sealed class Lease : IProvisioningLease
     {
@@ -76,7 +76,7 @@ public sealed class TenantProvisioningServiceTests
         public bool Cancel { get; init; }
         public int Calls { get; private set; }
         public Guid LastTenant { get; private set; }
-        public Task ProvisionAsync(Guid tenantId, string name, string entityType, CancellationToken ct)
+        public Task ProvisionAsync(Guid messageId, Guid tenantId, string name, string entityType, CancellationToken ct)
         {
             Calls++; LastTenant = tenantId;
             if (Cancel) throw new OperationCanceledException(ct);

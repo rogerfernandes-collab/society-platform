@@ -8,14 +8,14 @@ internal sealed class PostgresTenantDirectoryStore(NpgsqlDataSource dataSource) 
     public async Task<IReadOnlyList<TenantSummary>> ListAsync(CancellationToken ct)
     {
         await using var command = dataSource.CreateCommand("""
-            SELECT t.tenant_id,t.name,et.code,ts.code,ps.code FROM tenants t
+            SELECT t.tenant_id,t.name,et.code,ts.code,ps.code,t.xmin FROM tenants t
             JOIN tenant_entity_types et USING(entity_type_id) JOIN tenant_statuses ts USING(tenant_status_id)
             JOIN tenant_provisioning_states ps ON ps.provisioning_state_id=t.accounting_provisioning_state
             ORDER BY t.created_at DESC
             """);
         await using var reader = await command.ExecuteReaderAsync(ct);
         var rows = new List<TenantSummary>();
-        while (await reader.ReadAsync(ct)) rows.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4)));
+        while (await reader.ReadAsync(ct)) rows.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetFieldValue<uint>(5)));
         return rows;
     }
 

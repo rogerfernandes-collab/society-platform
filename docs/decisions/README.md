@@ -1,5 +1,7 @@
 # Decision records
 
+[0013 — PostgreSQL persistence standard](0013-postgresql-persistence-standard.md) selects Npgsql and versioned SQL migrations for V1.
+
 **Status:** Draft
 
 Use one file per consequential product, domain, or technical decision. Keep decisions short enough to review and link them from affected documents.

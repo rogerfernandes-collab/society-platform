@@ -18,5 +18,6 @@
     <ProjectReference Include="..\Society.TenantManagement.Application\Society.TenantManagement.Application.csproj" />
     <ProjectReference Include="..\Society.TenantManagement.Domain\Society.TenantManagement.Domain.csproj" />
     <ProjectReference Include="..\Society.TenantManagement.Infrastructure\Society.TenantManagement.Infrastructure.csproj" />
+    <ProjectReference Include="..\Society.Infrastructure\Society.Infrastructure.csproj" />
   </ItemGroup>
 </Project>

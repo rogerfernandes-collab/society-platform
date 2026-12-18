@@ -1,3 +1,6 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Society.TenantManagement.Infrastructure.Directory;
 using Npgsql;
 using Society.TenantManagement.Application.Provisioning;
 
@@ -24,7 +27,11 @@ internal sealed class PostgresProvisioningStore(NpgsqlDataSource dataSource) : I
             command.Parameters.AddWithValue("message", messageId);
             await using var reader = await command.ExecuteReaderAsync(ct);
             if (await reader.ReadAsync(ct))
-                return new Lease(connection, transaction, reader.GetGuid(0), reader.GetGuid(1), reader.GetInt32(2), reader.GetString(3), reader.GetString(4));
+            {
+                var lease = new Lease(connection, transaction, reader.GetGuid(0), reader.GetGuid(1), reader.GetInt32(2), reader.GetString(3), reader.GetString(4));
+                await reader.DisposeAsync();
+                if (await ProcessedMessageInbox.TryClaimAsync(connection, transaction, messageId, "tenant-provisioning", ct)) return lease;
+            }
             await reader.DisposeAsync();
             await transaction.DisposeAsync();
             await connection.DisposeAsync();
@@ -38,58 +45,51 @@ internal sealed class PostgresProvisioningStore(NpgsqlDataSource dataSource) : I
         }
     }
 
-    public async Task<bool> SetDisabledAsync(Guid tenantId, bool disabled, CancellationToken ct)
+    public async Task<bool> SetDisabledAsync(Guid tenantId, bool disabled, uint version, CancellationToken ct)
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
-        await using var command = new NpgsqlCommand("""
-            UPDATE tenants SET tenant_status_id = CASE
-              WHEN @disabled THEN (SELECT tenant_status_id FROM tenant_statuses WHERE code='disabled')
-              WHEN accounting_provisioning_state = 2 THEN (SELECT tenant_status_id FROM tenant_statuses WHERE code='active')
-              ELSE (SELECT tenant_status_id FROM tenant_statuses WHERE code='pending') END
-            WHERE tenant_id=@tenant AND tenant_status_id IN (
-              SELECT tenant_status_id FROM tenant_statuses
-              WHERE (@disabled AND code IN ('active','pending')) OR (NOT @disabled AND code='disabled'))
-            """, connection, transaction);
-        command.Parameters.AddWithValue("tenant", tenantId);
-        command.Parameters.AddWithValue("disabled", disabled);
-        var changed = await command.ExecuteNonQueryAsync(ct);
-        if (changed != 0 && !disabled)
+        await using var db = new TenantDbContext(connection);
+        await db.Database.UseTransactionAsync(transaction, ct);
+        var row = await db.Tenants.SingleOrDefaultAsync(t => t.TenantId == tenantId, ct);
+        if (row is null || row.Version != version || (disabled ? row.TenantStatusId is not (1 or 2) : row.TenantStatusId != 3)) return false;
+        db.Entry(row).Property(t => t.Version).OriginalValue = version;
+        row.TenantStatusId = disabled ? (short)3 : row.AccountingProvisioningState == 2 ? (short)2 : (short)1;
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { return false; }
+        if (!disabled)
         {
             await using var reset = new NpgsqlCommand("""
-                UPDATE provisioning_outbox SET published_at=NULL
-                WHERE tenant_id=@tenant AND dispatched_at IS NULL
+                UPDATE provisioning_outbox SET published_at=NULL WHERE tenant_id=@tenant AND dispatched_at IS NULL;
+                UPDATE identity_provisioning_outbox SET published_at=NULL WHERE tenant_id=@tenant AND completed_at IS NULL AND failed_at IS NULL
                 """, connection, transaction);
             reset.Parameters.AddWithValue("tenant", tenantId);
             await reset.ExecuteNonQueryAsync(ct);
-            await using var identityReset = new NpgsqlCommand("""
-                UPDATE identity_provisioning_outbox SET published_at=NULL
-                WHERE tenant_id=@tenant AND completed_at IS NULL AND failed_at IS NULL
-                """, connection, transaction);
-            identityReset.Parameters.AddWithValue("tenant", tenantId);
-            await identityReset.ExecuteNonQueryAsync(ct);
         }
         await transaction.CommitAsync(ct);
-        return changed != 0;
+        return true;
     }
-    public async Task<bool> RetryAsync(Guid tenantId, CancellationToken ct)
+
+    public async Task<bool> RetryAsync(Guid tenantId, uint version, CancellationToken ct)
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
-        await using var command = new NpgsqlCommand("""
-            WITH reset AS (
-              UPDATE tenants SET accounting_provisioning_state=1
-              WHERE tenant_id=@tenant AND accounting_provisioning_state=3
-                AND tenant_status_id <> (SELECT tenant_status_id FROM tenant_statuses WHERE code='disabled')
-              RETURNING tenant_id
-            )
+        await using var db = new TenantDbContext(connection);
+        await db.Database.UseTransactionAsync(transaction, ct);
+        var row = await db.Tenants.SingleOrDefaultAsync(t => t.TenantId == tenantId, ct);
+        if (row is null || row.Version != version || row.AccountingProvisioningState != 3 || row.TenantStatusId == 3) return false;
+        db.Entry(row).Property(t => t.Version).OriginalValue = version;
+        row.AccountingProvisioningState = 1;
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { return false; }
+        await using var reset = new NpgsqlCommand("""
             UPDATE provisioning_outbox SET attempts=0, next_attempt_at=now(), last_error=NULL, published_at=NULL
-            WHERE tenant_id IN (SELECT tenant_id FROM reset) AND dispatched_at IS NULL
+            WHERE tenant_id=@tenant AND dispatched_at IS NULL
             """, connection, transaction);
-        command.Parameters.AddWithValue("tenant", tenantId);
-        var changed = await command.ExecuteNonQueryAsync(ct);
+        reset.Parameters.AddWithValue("tenant", tenantId);
+        if (await reset.ExecuteNonQueryAsync(ct) == 0) return false;
         await transaction.CommitAsync(ct);
-        return changed != 0;
+        return true;
     }
 
     private sealed class Lease(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid messageId, Guid tenantId, int attempts, string name, string entityType) : IProvisioningLease
@@ -114,6 +114,7 @@ internal sealed class PostgresProvisioningStore(NpgsqlDataSource dataSource) : I
 
         public async Task FailAsync(CancellationToken ct)
         {
+            await ProcessedMessageInbox.ReleaseAsync(connection, transaction, messageId, ct);
             await using var command = new NpgsqlCommand("""
                 UPDATE provisioning_outbox SET attempts=attempts+1, last_error='Accounting provisioning failed', published_at=NULL,
                   next_attempt_at=now() + interval '30 seconds' WHERE message_id=@message;

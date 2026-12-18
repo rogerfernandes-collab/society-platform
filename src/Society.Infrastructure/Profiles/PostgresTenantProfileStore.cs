@@ -1,4 +1,6 @@
 using Npgsql;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Society.Application.Profiles;
 using Society.Domain.Profiles;
 
@@ -6,11 +8,25 @@ namespace Society.Infrastructure.Profiles;
 
 public sealed class PostgresTenantProfileStore(NpgsqlDataSource dataSource) : ITenantProfileStore
 {
-    public async Task ProvisionAsync(Guid tenantId, string name, string entityType, CancellationToken ct)
+    public async Task ProvisionAsync(Guid messageId, Guid tenantId, string name, string entityType, CancellationToken ct)
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
         await SetTenantAsync(connection, transaction, tenantId, ct);
+        await using (var claim = new NpgsqlCommand("""
+            INSERT INTO processed_messages(message_id,tenant_id,consumer_name) VALUES (@id,@tenant,'accounting-provisioning')
+            ON CONFLICT (message_id) DO NOTHING
+            """, connection, transaction))
+        {
+            claim.Parameters.AddWithValue("id", messageId); claim.Parameters.AddWithValue("tenant", tenantId);
+            if (await claim.ExecuteNonQueryAsync(ct) == 0)
+            {
+                await using var verify = new NpgsqlCommand("SELECT EXISTS(SELECT 1 FROM processed_messages WHERE message_id=@id AND tenant_id=@tenant AND consumer_name='accounting-provisioning')", connection, transaction);
+                verify.Parameters.AddWithValue("id", messageId); verify.Parameters.AddWithValue("tenant", tenantId);
+                if (!(bool)(await verify.ExecuteScalarAsync(ct) ?? false)) throw new InvalidOperationException("Message identity conflict.");
+                await transaction.CommitAsync(ct); return;
+            }
+        }
         await using var command = new NpgsqlCommand("""
             INSERT INTO accounting_tenants(tenant_id) VALUES (@tenant) ON CONFLICT DO NOTHING;
             INSERT INTO tenant_profiles(tenant_id,display_name,entity_type) VALUES (@tenant,@name,@type) ON CONFLICT DO NOTHING;
@@ -28,13 +44,13 @@ public sealed class PostgresTenantProfileStore(NpgsqlDataSource dataSource) : IT
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
         await SetTenantAsync(connection, transaction, tenantId, ct);
-        string name, type;
-        await using (var command = new NpgsqlCommand("SELECT display_name, entity_type FROM tenant_profiles WHERE tenant_id=@tenant", connection, transaction))
+        string name, type; uint version;
+        await using (var command = new NpgsqlCommand("SELECT display_name, entity_type, xmin FROM tenant_profiles WHERE tenant_id=@tenant", connection, transaction))
         {
             command.Parameters.AddWithValue("tenant", tenantId);
             await using var reader = await command.ExecuteReaderAsync(ct);
             if (!await reader.ReadAsync(ct)) return null;
-            name = reader.GetString(0); type = reader.GetString(1);
+            name = reader.GetString(0); type = reader.GetString(1); version = reader.GetFieldValue<uint>(2);
         }
         var addresses = new List<ProfileAddress>();
         await using (var command = new NpgsqlCommand("SELECT address_kind,address_line_1,address_line_2,city,state,postal_code,country FROM tenant_addresses WHERE tenant_id=@tenant ORDER BY address_kind", connection, transaction))
@@ -58,23 +74,25 @@ public sealed class PostgresTenantProfileStore(NpgsqlDataSource dataSource) : IT
             while (await reader.ReadAsync(ct)) registrations.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetFieldValue<DateOnly>(3), reader.GetString(4)));
         }
         await transaction.CommitAsync(ct);
-        return new(tenantId, name, type, addresses, contacts, registrations);
+        return new(tenantId, name, type, addresses, contacts, registrations, version);
     }
 
-    public async Task SaveAsync(TenantProfile profile, CancellationToken ct)
+    public async Task<bool> SaveAsync(TenantProfile profile, CancellationToken ct)
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
         await SetTenantAsync(connection, transaction, profile.TenantId, ct);
-        await using (var command = new NpgsqlCommand("""
-            INSERT INTO tenant_profiles(tenant_id,display_name,entity_type) VALUES (@tenant,@name,@type)
-            ON CONFLICT(tenant_id) DO UPDATE SET display_name=EXCLUDED.display_name, entity_type=EXCLUDED.entity_type, updated_at=now()
-            """, connection, transaction))
+        await using (var db = new ProfileDbContext(connection))
         {
-            command.Parameters.AddWithValue("tenant", profile.TenantId);
-            command.Parameters.AddWithValue("name", profile.DisplayName);
-            command.Parameters.AddWithValue("type", profile.EntityType);
-            await command.ExecuteNonQueryAsync(ct);
+            await db.Database.UseTransactionAsync(transaction, ct);
+            var row = await db.Profiles.SingleOrDefaultAsync(x => x.TenantId == profile.TenantId, ct);
+            if (row is null) return false;
+            db.Entry(row).Property(x => x.Version).OriginalValue = profile.Version;
+            row.DisplayName = profile.DisplayName;
+            row.EntityType = profile.EntityType;
+            row.UpdatedAt = DateTimeOffset.UtcNow;
+            try { await db.SaveChangesAsync(ct); }
+            catch (DbUpdateConcurrencyException) { return false; }
         }
         foreach (var table in new[] { "tenant_addresses", "tenant_contacts", "tenant_registrations" })
         {
@@ -109,6 +127,7 @@ public sealed class PostgresTenantProfileStore(NpgsqlDataSource dataSource) : IT
             if (await command.ExecuteNonQueryAsync(ct) != 1) throw new InvalidOperationException("Registration type is not configured.");
         }
         await transaction.CommitAsync(ct);
+        return true;
     }
 
     private static async Task SetTenantAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid tenantId, CancellationToken ct)

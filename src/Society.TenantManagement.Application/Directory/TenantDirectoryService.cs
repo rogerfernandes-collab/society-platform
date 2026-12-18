@@ -4,7 +4,7 @@ using Society.TenantManagement.Domain.Users;
 namespace Society.TenantManagement.Application.Directory;
 
 public sealed record CreateTenantRequest(string? Name, string? EntityType, string? InitialAdminEmail);
-public sealed record TenantSummary(Guid TenantId, string Name, string EntityType, string Status, string ProvisioningState);
+public sealed record TenantSummary(Guid TenantId, string Name, string EntityType, string Status, string ProvisioningState, uint Version = 0);
 public sealed record TenantMembershipSummary(Guid TenantId, string Name, string EntityType, string Status, string AccessLevel, bool IsTenantAdmin);
 public sealed record TenantAccess(string AccessLevel, bool IsTenantAdmin);
 

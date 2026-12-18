@@ -1,0 +1,231 @@
+using Npgsql;
+using RabbitMQ.Client;
+using System.Text;
+using Microsoft.Extensions.DependencyInjection;
+using Society.Domain.Profiles;
+using Society.Infrastructure.Profiles;
+using Society.TenantManagement.Application.Provisioning;
+using Society.TenantManagement.Infrastructure.Provisioning;
+using Xunit;
+
+namespace Society.TenantManagement.Tests.Infrastructure;
+
+// Set SOCIETY_TEST_POSTGRES to a disposable PostgreSQL database with CREATE SCHEMA permission.
+public sealed class PostgresFactAttribute : FactAttribute
+{
+    public PostgresFactAttribute()
+    {
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("SOCIETY_TEST_POSTGRES")))
+            Skip = "Set SOCIETY_TEST_POSTGRES to a disposable PostgreSQL test database.";
+    }
+}
+
+public sealed class BrokerFactAttribute : FactAttribute
+{
+    public BrokerFactAttribute()
+    {
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("SOCIETY_TEST_POSTGRES")) ||
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("SOCIETY_TEST_RABBITMQ")))
+            Skip = "Set SOCIETY_TEST_POSTGRES and SOCIETY_TEST_RABBITMQ to local test services.";
+    }
+}
+
+public sealed class PostgresBaselineTests
+{
+    private sealed class Sandbox(NpgsqlDataSource admin, NpgsqlDataSource data, string schema) : IAsyncDisposable
+    {
+        public NpgsqlDataSource Data => data;
+        public static async Task<Sandbox> CreateAsync()
+        {
+            var cs = Environment.GetEnvironmentVariable("SOCIETY_TEST_POSTGRES")!;
+            var admin = NpgsqlDataSource.Create(cs);
+            var schema = "test_" + Guid.NewGuid().ToString("N");
+            await using (var create = admin.CreateCommand($"CREATE SCHEMA {schema}")) await create.ExecuteNonQueryAsync();
+            var builder = new NpgsqlConnectionStringBuilder(cs) { SearchPath = schema };
+            var data = NpgsqlDataSource.Create(builder.ConnectionString);
+            var sandbox = new Sandbox(admin, data, schema);
+            try
+            {
+                await using var setup = data.CreateCommand("""
+                    CREATE TABLE processed_messages(message_id uuid PRIMARY KEY, consumer_name text NOT NULL);
+                    CREATE TABLE effects(message_id uuid PRIMARY KEY);
+                    CREATE TABLE tenants(tenant_id uuid PRIMARY KEY, tenant_status_id smallint NOT NULL,
+                        accounting_provisioning_state smallint NOT NULL);
+                    CREATE TABLE tenant_profiles(tenant_id uuid PRIMARY KEY, display_name text NOT NULL,
+                        entity_type text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now());
+                    CREATE TABLE tenant_addresses(tenant_id uuid);
+                    CREATE TABLE tenant_contacts(tenant_id uuid);
+                    CREATE TABLE tenant_registrations(tenant_id uuid);
+                    CREATE TABLE registration_types(registration_type_id smallint, code text, display_name text);
+                    """);
+                await setup.ExecuteNonQueryAsync();
+                return sandbox;
+            }
+            catch { await sandbox.DisposeAsync(); throw; }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await data.DisposeAsync();
+            await using var drop = admin.CreateCommand($"DROP SCHEMA {schema} CASCADE");
+            await drop.ExecuteNonQueryAsync();
+            await admin.DisposeAsync();
+        }
+    }
+
+    [PostgresFact]
+    public async Task Inbox_duplicate_and_rollback_preserve_single_effect()
+    {
+        await using var db = await Sandbox.CreateAsync();
+        var id = Guid.NewGuid();
+        await using (var c = await db.Data.OpenConnectionAsync())
+        await using (var tx = await c.BeginTransactionAsync())
+        {
+            Assert.True(await ProcessedMessageInbox.TryClaimAsync(c, tx, id, "test", default));
+            await using var effect = new NpgsqlCommand("INSERT INTO effects VALUES (@id)", c, tx);
+            effect.Parameters.AddWithValue("id", id);
+            await effect.ExecuteNonQueryAsync();
+            await tx.RollbackAsync();
+        }
+        await using (var c = await db.Data.OpenConnectionAsync())
+        await using (var tx = await c.BeginTransactionAsync())
+        {
+            Assert.True(await ProcessedMessageInbox.TryClaimAsync(c, tx, id, "test", default));
+            await using var effect = new NpgsqlCommand("INSERT INTO effects VALUES (@id)", c, tx);
+            effect.Parameters.AddWithValue("id", id);
+            await effect.ExecuteNonQueryAsync();
+            await tx.CommitAsync();
+        }
+        await using (var c = await db.Data.OpenConnectionAsync())
+        await using (var tx = await c.BeginTransactionAsync())
+        {
+            Assert.False(await ProcessedMessageInbox.TryClaimAsync(c, tx, id, "test", default));
+            await tx.CommitAsync();
+        }
+    }
+
+    [PostgresFact]
+    public async Task Profile_concurrent_updates_reject_stale_version()
+    {
+        await using var db = await Sandbox.CreateAsync();
+        var id = Guid.NewGuid();
+        await using (var seed = db.Data.CreateCommand("INSERT INTO tenant_profiles(tenant_id,display_name,entity_type) VALUES (@id,'Initial','trust')"))
+        { seed.Parameters.AddWithValue("id", id); await seed.ExecuteNonQueryAsync(); }
+        await using var token = db.Data.CreateCommand("SELECT xmin FROM tenant_profiles WHERE tenant_id=@id");
+        token.Parameters.AddWithValue("id", id);
+        var version = (uint)(await token.ExecuteScalarAsync())!;
+        var store = new PostgresTenantProfileStore(db.Data);
+        var profile = new TenantProfile(id, "Initial", "trust", [], [], [], version);
+        var results = await Task.WhenAll(
+            store.SaveAsync(profile with { DisplayName = "First" }, default),
+            store.SaveAsync(profile with { DisplayName = "Second" }, default));
+        Assert.Single(results.Where(x => x));
+        Assert.False(await store.SaveAsync(profile with { DisplayName = "Stale" }, default));
+    }
+
+    [PostgresFact]
+    public async Task Tenant_concurrent_updates_reject_stale_version()
+    {
+        await using var db = await Sandbox.CreateAsync();
+        var id = Guid.NewGuid();
+        await using (var seed = db.Data.CreateCommand("INSERT INTO tenants VALUES (@id,2,2)"))
+        { seed.Parameters.AddWithValue("id", id); await seed.ExecuteNonQueryAsync(); }
+        await using var token = db.Data.CreateCommand("SELECT xmin FROM tenants WHERE tenant_id=@id");
+        token.Parameters.AddWithValue("id", id);
+        var version = (uint)(await token.ExecuteScalarAsync())!;
+        var services = new ServiceCollection();
+        services.AddSingleton(db.Data);
+        services.AddTenantProvisioning();
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var store = scope.ServiceProvider.GetRequiredService<IProvisioningStore>();
+        var results = await Task.WhenAll(store.SetDisabledAsync(id, true, version, default),
+            store.SetDisabledAsync(id, true, version, default));
+        Assert.Single(results.Where(x => x));
+        Assert.False(await store.SetDisabledAsync(id, false, version, default));
+    }
+
+    [PostgresFact]
+    public async Task Inbox_concurrent_deliveries_claim_once()
+    {
+        await using var db = await Sandbox.CreateAsync();
+        var id = Guid.NewGuid();
+        async Task<bool> Deliver()
+        {
+            await using var c = await db.Data.OpenConnectionAsync();
+            await using var tx = await c.BeginTransactionAsync();
+            var claimed = await ProcessedMessageInbox.TryClaimAsync(c, tx, id, "test", default);
+            if (claimed)
+            {
+                await using var effect = new NpgsqlCommand("INSERT INTO effects VALUES (@id)", c, tx);
+                effect.Parameters.AddWithValue("id", id);
+                await effect.ExecuteNonQueryAsync();
+            }
+            await tx.CommitAsync();
+            return claimed;
+        }
+        var results = await Task.WhenAll(Deliver(), Deliver());
+        Assert.Single(results.Where(x => x));
+        await using var count = db.Data.CreateCommand("SELECT count(*) FROM effects");
+        Assert.Equal(1L, await count.ExecuteScalarAsync());
+    }
+
+    [BrokerFact]
+    public async Task Broker_redelivery_after_commit_before_ack_does_not_repeat_effect()
+    {
+        await using var db = await Sandbox.CreateAsync();
+        var factory = new ConnectionFactory { Uri = new Uri(Environment.GetEnvironmentVariable("SOCIETY_TEST_RABBITMQ")!), AutomaticRecoveryEnabled = false };
+        await using var broker = await factory.CreateConnectionAsync();
+        var queue = "society.test.redelivery." + Guid.NewGuid().ToString("N");
+        var id = Guid.NewGuid();
+        await using var admin = await broker.CreateChannelAsync(new CreateChannelOptions(true, true));
+        await admin.QueueDeclareAsync(queue, durable: true, exclusive: false, autoDelete: false);
+        try
+        {
+            await admin.BasicPublishAsync("", queue, mandatory: true,
+                new BasicProperties { MessageId = id.ToString() }, Encoding.UTF8.GetBytes(id.ToString()));
+
+            async Task<bool> Apply(Guid messageId)
+            {
+                await using var c = await db.Data.OpenConnectionAsync();
+                await using var tx = await c.BeginTransactionAsync();
+                var claimed = await ProcessedMessageInbox.TryClaimAsync(c, tx, messageId, "redelivery-test", default);
+                if (claimed)
+                {
+                    await using var effect = new NpgsqlCommand("INSERT INTO effects VALUES (@id)", c, tx);
+                    effect.Parameters.AddWithValue("id", messageId);
+                    await effect.ExecuteNonQueryAsync();
+                }
+                await tx.CommitAsync();
+                return claimed;
+            }
+
+            await using (var first = await broker.CreateChannelAsync())
+            {
+                var delivery = await first.BasicGetAsync(queue, autoAck: false);
+                Assert.NotNull(delivery);
+                Assert.False(delivery!.Redelivered);
+                Assert.Equal(id, Guid.Parse(Encoding.UTF8.GetString(delivery.Body.Span)));
+                Assert.True(await Apply(id));
+                // Closing the channel without ACK simulates a crash after database commit.
+            }
+            await using var second = await broker.CreateChannelAsync();
+            BasicGetResult? redelivery = null;
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            while (redelivery is null && !timeout.IsCancellationRequested)
+            {
+                redelivery = await second.BasicGetAsync(queue, autoAck: false, timeout.Token);
+                if (redelivery is null) await Task.Delay(50, timeout.Token);
+            }
+            Assert.NotNull(redelivery);
+            Assert.True(redelivery!.Redelivered);
+            Assert.Equal(id.ToString(), redelivery.BasicProperties.MessageId);
+            Assert.False(await Apply(Guid.Parse(redelivery.BasicProperties.MessageId!)));
+            await second.BasicAckAsync(redelivery.DeliveryTag, multiple: false);
+            Assert.Null(await second.BasicGetAsync(queue, autoAck: false));
+            await using var count = db.Data.CreateCommand("SELECT count(*) FROM effects");
+            Assert.Equal(1L, await count.ExecuteScalarAsync());
+        }
+        finally { await admin.QueueDeleteAsync(queue, ifUnused: false, ifEmpty: false); }
+    }
+}

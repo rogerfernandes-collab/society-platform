@@ -7,7 +7,26 @@ namespace Society.Tests.Profiles;
 public sealed class TenantProfileServiceTests
 {
     private static readonly Guid Tenant = Guid.NewGuid();
-    private static readonly ProfileUpdate Valid = new("  Example Trust  ", " TRUST ", [], [], [new("maharashtra-public-trust", "123", "Authority", new DateOnly(2025, 1, 1))]);
+    private static readonly ProfileUpdate Valid = new("  Example Trust  ", " TRUST ", [], [], [new("maharashtra-public-trust", "123", "Authority", new DateOnly(2025, 1, 1))], 1);
+
+    [Fact]
+    public async Task Save_without_version_returns_conflict_without_writing()
+    {
+        var store = new Store();
+        var result = await new TenantProfileService(new Access(new(true)), store)
+            .SaveAsync(Tenant, "Bearer token", Valid with { Version = 0 }, CancellationToken.None);
+        Assert.Equal(ProfileResult.Conflict, result);
+        Assert.False(store.Saved);
+    }
+
+    [Fact]
+    public async Task Save_with_stale_version_returns_conflict()
+    {
+        var store = new Store { AcceptSave = false };
+        var result = await new TenantProfileService(new Access(new(true)), store)
+            .SaveAsync(Tenant, "Bearer token", Valid, CancellationToken.None);
+        Assert.Equal(ProfileResult.Conflict, result);
+    }
 
     [Fact]
     public async Task Read_requires_membership()
@@ -91,8 +110,9 @@ public sealed class TenantProfileServiceTests
         public TenantProfile? Profile { get; set; }
         public bool Read { get; private set; }
         public bool Saved { get; private set; }
+        public bool AcceptSave { get; init; } = true;
         public Task<TenantProfile?> GetAsync(Guid tenantId, CancellationToken ct) { Read = true; return Task.FromResult(Profile); }
-        public Task SaveAsync(TenantProfile profile, CancellationToken ct) { Saved = true; Profile = profile; return Task.CompletedTask; }
-        public Task ProvisionAsync(Guid tenantId, string name, string entityType, CancellationToken ct) => Task.CompletedTask;
+        public Task<bool> SaveAsync(TenantProfile profile, CancellationToken ct) { if (!AcceptSave) return Task.FromResult(false); Saved = true; Profile = profile; return Task.FromResult(true); }
+        public Task ProvisionAsync(Guid messageId, Guid tenantId, string name, string entityType, CancellationToken ct) => Task.CompletedTask;
     }
 }

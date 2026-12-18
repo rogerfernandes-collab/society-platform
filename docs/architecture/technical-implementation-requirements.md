@@ -23,6 +23,8 @@ The Tenant Management and Accounting microservices are separate bounded contexts
 
 ## Persistence and transaction rules
 
+- [ADR 0013](../decisions/0013-postgresql-persistence-standard.md) selects Npgsql with parameterized SQL and versioned SQL migrations for V1. EF Core is not required.
+- Implement application-facing units of work with explicit Npgsql transactions for multi-entity writes. Enlist all local writes on the same connection and transaction.
 - Use parameterized SQL/ORM queries in Infrastructure only.
 - A repository/store port belongs to Application; its PostgreSQL implementation belongs to Infrastructure.
 - Transaction boundaries required for consistency are implemented in Infrastructure behind application-facing operations/units of work. Domain invariants must be expressed in Domain and enforced atomically by the Application + persistence operation; database constraints are an additional guard, not a substitute for application policy.

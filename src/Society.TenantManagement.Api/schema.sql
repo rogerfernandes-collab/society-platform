@@ -76,6 +76,12 @@ CREATE TABLE IF NOT EXISTS tenants (
 );
 CREATE INDEX IF NOT EXISTS ix_tenants_created_at ON tenants(created_at DESC);
 
+CREATE TABLE IF NOT EXISTS processed_messages (
+    message_id uuid PRIMARY KEY,
+    consumer_name text NOT NULL,
+    processed_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS provisioning_outbox (
     message_id uuid PRIMARY KEY,
     tenant_id uuid NOT NULL REFERENCES tenants(tenant_id),

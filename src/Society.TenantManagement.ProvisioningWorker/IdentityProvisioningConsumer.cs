@@ -121,6 +121,7 @@ internal sealed class IdentityProvisioningConsumer(NpgsqlDataSource db, IConfigu
             email = reader.GetString(0); first = reader.GetString(1); last = reader.GetString(2);
             encrypted = reader.GetString(3); attempts = reader.GetInt32(4);
         }
+        if (!await ProcessedMessageInbox.TryClaimAsync(connection, tx, id, "identity-provisioning", ct)) return;
         string? subject = null;
         bool created = false;
         try
@@ -147,6 +148,7 @@ internal sealed class IdentityProvisioningConsumer(NpgsqlDataSource db, IConfigu
         }
         else
         {
+            await ProcessedMessageInbox.ReleaseAsync(connection, tx, id, ct);
             await using var fail = new NpgsqlCommand("""
                 UPDATE identity_provisioning_outbox SET attempts=attempts+1, published_at=NULL,
                   next_attempt_at=now()+interval '30 seconds',

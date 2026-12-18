@@ -29,6 +29,7 @@ public static class TenantProfileEndpoints
             {
                 ProfileResult.Success => Results.NoContent(),
                 ProfileResult.Forbidden => Results.Forbid(),
+                ProfileResult.Conflict => Results.Problem(statusCode: 409, title: "Profile changed", detail: "Reload the profile and retry with its current version."),
                 _ => Results.ValidationProblem(new Dictionary<string, string[]> { ["profile"] = ["Provide valid organisation, address, contact and registration details."] })
             };
         }).RequireAuthorization();
@@ -38,12 +39,12 @@ public static class TenantProfileEndpoints
         {
             var clientId = config["Provisioning:AllowedClientId"];
             if (string.IsNullOrWhiteSpace(clientId) || user.FindFirstValue("azp") != clientId) return Results.Forbid();
-            if (!TenantProfilePolicy.IsValidIdentity(request.Name, request.EntityType)) return Results.BadRequest();
-            await store.ProvisionAsync(tenantId, request.Name.Trim(), request.EntityType.Trim().ToLowerInvariant(), ct);
+            if (request.MessageId == Guid.Empty || !TenantProfilePolicy.IsValidIdentity(request.Name, request.EntityType)) return Results.BadRequest();
+            await store.ProvisionAsync(request.MessageId, tenantId, request.Name.Trim(), request.EntityType.Trim().ToLowerInvariant(), ct);
             return Results.NoContent();
         }).RequireAuthorization();
         return endpoints;
     }
 
-    public sealed record ProvisionTenantRequest(string Name, string EntityType);
+    public sealed record ProvisionTenantRequest(Guid MessageId, string Name, string EntityType);
 }

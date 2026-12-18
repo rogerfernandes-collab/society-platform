@@ -3,8 +3,8 @@ using Society.Domain.Profiles;
 namespace Society.Application.Profiles;
 
 public sealed record TenantPermission(bool IsTenantAdmin);
-public sealed record ProfileUpdate(string? DisplayName, string? EntityType, IReadOnlyList<ProfileAddress>? Addresses, IReadOnlyList<ProfileContact>? Contacts, IReadOnlyList<ProfileRegistration>? Registrations);
-public enum ProfileResult { Success, Forbidden, Invalid, NotFound }
+public sealed record ProfileUpdate(string? DisplayName, string? EntityType, IReadOnlyList<ProfileAddress>? Addresses, IReadOnlyList<ProfileContact>? Contacts, IReadOnlyList<ProfileRegistration>? Registrations, uint Version = 0);
+public enum ProfileResult { Success, Forbidden, Invalid, NotFound, Conflict }
 
 public interface ITenantAccessVerifier
 {
@@ -14,8 +14,8 @@ public interface ITenantAccessVerifier
 public interface ITenantProfileStore
 {
     Task<TenantProfile?> GetAsync(Guid tenantId, CancellationToken ct);
-    Task SaveAsync(TenantProfile profile, CancellationToken ct);
-    Task ProvisionAsync(Guid tenantId, string name, string entityType, CancellationToken ct);
+    Task<bool> SaveAsync(TenantProfile profile, CancellationToken ct);
+    Task ProvisionAsync(Guid messageId, Guid tenantId, string name, string entityType, CancellationToken ct);
 }
 
 public sealed class TenantProfileService(ITenantAccessVerifier access, ITenantProfileStore store)
@@ -34,7 +34,8 @@ public sealed class TenantProfileService(ITenantAccessVerifier access, ITenantPr
         var contacts = input.Contacts ?? [];
         var registrations = input.Registrations ?? [];
         if (!TenantProfilePolicy.IsValid(input.DisplayName, input.EntityType, addresses, contacts, registrations)) return ProfileResult.Invalid;
-        await store.SaveAsync(new(tenantId, input.DisplayName!.Trim(), input.EntityType!.Trim().ToLowerInvariant(), addresses, contacts, registrations), ct);
-        return ProfileResult.Success;
+        if (input.Version == 0) return ProfileResult.Conflict;
+        var saved = await store.SaveAsync(new(tenantId, input.DisplayName!.Trim(), input.EntityType!.Trim().ToLowerInvariant(), addresses, contacts, registrations, input.Version), ct);
+        return saved ? ProfileResult.Success : ProfileResult.Conflict;
     }
 }

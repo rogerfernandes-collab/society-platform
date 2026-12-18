@@ -3,7 +3,7 @@ namespace Society.Domain.Profiles;
 public sealed record ProfileAddress(string AddressKind, string AddressLine1, string? AddressLine2, string City, string State, string PostalCode, string? Country);
 public sealed record ProfileContact(string ContactKind, string Name, string? Email, string? Phone);
 public sealed record ProfileRegistration(string RegistrationType, string RegistrationNumber, string RegisteringAuthority, DateOnly RegistrationDate, string? RegistrationTypeName = null);
-public sealed record TenantProfile(Guid TenantId, string DisplayName, string EntityType, IReadOnlyList<ProfileAddress> Addresses, IReadOnlyList<ProfileContact> Contacts, IReadOnlyList<ProfileRegistration> Registrations);
+public sealed record TenantProfile(Guid TenantId, string DisplayName, string EntityType, IReadOnlyList<ProfileAddress> Addresses, IReadOnlyList<ProfileContact> Contacts, IReadOnlyList<ProfileRegistration> Registrations, uint Version = 0);
 
 public static class TenantProfilePolicy
 {

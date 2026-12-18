@@ -2,6 +2,8 @@
 
 **Status:** Increment 1A and Phases 2A–2C are implemented for local verification. Manual transactions and ledger posting are next.
 
+Complete the [Phase 0 refactor and baseline gate](phase-0-refactor-baseline.md) before starting Increment 3.
+
 ## Current implementation checkpoint (2026-12-15)
 
 - Angular Product Admin sign-in boundary, tenant directory, and create form are implemented.

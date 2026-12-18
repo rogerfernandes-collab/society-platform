@@ -42,7 +42,7 @@ internal sealed class PostgresProductAdminAccess(NpgsqlDataSource dataSource) : 
 
 internal sealed class AccountingTenantProvisioner(HttpClient http, Microsoft.Extensions.Configuration.IConfiguration config) : IAccountingTenantProvisioner
 {
-    public async Task ProvisionAsync(Guid tenantId, string name, string entityType, CancellationToken ct)
+    public async Task ProvisionAsync(Guid messageId, Guid tenantId, string name, string entityType, CancellationToken ct)
     {
         var tokenUrl = config["Provisioning:TokenUrl"] ?? throw new InvalidOperationException("Provisioning token URL is required.");
         var clientId = config["Provisioning:ClientId"] ?? throw new InvalidOperationException("Provisioning client ID is required.");
@@ -56,7 +56,7 @@ internal sealed class AccountingTenantProvisioner(HttpClient http, Microsoft.Ext
         using var json = JsonDocument.Parse(await tokenResponse.Content.ReadAsStringAsync(ct));
         var token = json.RootElement.GetProperty("access_token").GetString() ?? throw new InvalidOperationException("Missing service token.");
         using var request = new HttpRequestMessage(HttpMethod.Put, new Uri(new Uri(baseUrl), $"internal/tenants/{tenantId}/provision"));
-        request.Content = JsonContent.Create(new { name, entityType });
+        request.Content = JsonContent.Create(new { messageId, name, entityType });
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var response = await http.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();

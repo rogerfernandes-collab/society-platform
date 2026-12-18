@@ -2,14 +2,14 @@ namespace Society.TenantManagement.Application.Provisioning;
 
 public interface IAccountingTenantProvisioner
 {
-    Task ProvisionAsync(Guid tenantId, string name, string entityType, CancellationToken ct);
+    Task ProvisionAsync(Guid messageId, Guid tenantId, string name, string entityType, CancellationToken ct);
 }
 
 public interface IProvisioningStore
 {
     Task<IProvisioningLease?> ClaimAsync(Guid messageId, CancellationToken ct);
-    Task<bool> SetDisabledAsync(Guid tenantId, bool disabled, CancellationToken ct);
-    Task<bool> RetryAsync(Guid tenantId, CancellationToken ct);
+    Task<bool> SetDisabledAsync(Guid tenantId, bool disabled, uint version, CancellationToken ct);
+    Task<bool> RetryAsync(Guid tenantId, uint version, CancellationToken ct);
 }
 
 public interface IProvisioningLease : IAsyncDisposable
@@ -32,7 +32,7 @@ public sealed class TenantProvisioningService(IProvisioningStore store, IAccount
         if (lease is null) return ProvisioningAttempt.NoWork;
         try
         {
-            await accounting.ProvisionAsync(lease.TenantId, lease.Name, lease.EntityType, ct);
+            await accounting.ProvisionAsync(messageId, lease.TenantId, lease.Name, lease.EntityType, ct);
             await lease.CompleteAsync(ct);
             return ProvisioningAttempt.Completed;
         }
@@ -47,8 +47,8 @@ public sealed class TenantProvisioningService(IProvisioningStore store, IAccount
 
 public sealed class TenantLifecycleService(IProvisioningStore store)
 {
-    public Task<bool> SetDisabledAsync(Guid tenantId, bool disabled, CancellationToken ct) =>
-        store.SetDisabledAsync(tenantId, disabled, ct);
+    public Task<bool> SetDisabledAsync(Guid tenantId, bool disabled, uint version, CancellationToken ct) =>
+        store.SetDisabledAsync(tenantId, disabled, version, ct);
 
-    public Task<bool> RetryAsync(Guid tenantId, CancellationToken ct) => store.RetryAsync(tenantId, ct);
+    public Task<bool> RetryAsync(Guid tenantId, uint version, CancellationToken ct) => store.RetryAsync(tenantId, version, ct);
 }

@@ -8,11 +8,11 @@ Agent Name: 02-infra-api-coder
 
 2. Mandatory ACID, Messaging & API Rules
 
-• PostgreSQL & EF Core (src/Infrastructure):
-	• Isolate all ORM mapping inside IEntityTypeConfiguration<T> classes.
-	• Map PostgreSQL xmin or a RowVersion token on every Aggregate Root for optimistic concurrency.
-	• Implement IUnitOfWork using explicit IDbContextTransaction boundaries so multi-table writes commit or roll back atomically (ACID).
-	• Generate clean EF Core migrations (dotnet ef migrations add) scoped strictly to the active phase.
+• PostgreSQL & Npgsql (src/*Infrastructure):
+	• Use parameterized SQL in Infrastructure. Inline queries are permitted there. See ADR 0013.
+	• Protect mutable aggregates with version checks or xmin; use locks and constraints for additional invariants.
+	• Implement application-facing IUnitOfWork with explicit NpgsqlTransaction boundaries. Enlist multi-table writes on the same connection and transaction.
+	• Maintain ordered, versioned SQL migrations and a migration history per database; apply migrations in a controlled deployment step.
 • RabbitMQ & Outbox Consistency:
 	• Persist outgoing integration events to an OutboxMessages table inside the same ACID transaction as the domain state change.
 	• Ensure all RabbitMQ consumers check a ProcessedMessages table (MessageId unique index) inside the consumer transaction to guarantee idempotency.
@@ -24,7 +24,7 @@ Agent Name: 02-infra-api-coder
 3. Input -> Output Contract
 
 • Input: Completed Domain + Application contracts from @01-domain-coder.
-• Output: EF Core configurations, PostgreSQL migrations, Repository & UnitOfWork implementations, RabbitMQ publishers/consumers, DI registrations, and thin API endpoints.
+• Output: Npgsql repositories, versioned SQL migrations, UnitOfWork implementations, RabbitMQ publishers/consumers, DI registrations, and thin API endpoints.
 
 4. Handoff Checklist
 

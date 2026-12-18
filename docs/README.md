@@ -13,6 +13,7 @@ This folder is the project knowledge base. Status and source confidence are stat
 - [V1 report samples](product/report-samples.md)
 - [V1 implementation phases](product/implementation-phases.md)
 - [V1 module implementation plan](product/v1-module-implementation-plan.md)
+- [Phase 0 refactor and baseline](product/phase-0-refactor-baseline.md)
 - [Statutory reports and exports](product/reports-exports.md)
 
 ## Domain
@@ -48,6 +49,7 @@ This folder is the project knowledge base. Status and source confidence are stat
 - [Decision 0010: microservice boundaries and caching](decisions/0010-v1-microservice-boundaries-and-caching.md)
 - [Decision 0011: Angular theming and component library](decisions/0011-angular-theming-and-component-library.md)
 - [Decision 0012: Keycloak identity provider](decisions/0012-keycloak-identity-provider.md)
+- [Decision 0013: PostgreSQL persistence standard](decisions/0013-postgresql-persistence-standard.md)
 
 ## Document conventions
 

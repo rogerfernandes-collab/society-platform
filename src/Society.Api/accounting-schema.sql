@@ -3,6 +3,13 @@ CREATE TABLE IF NOT EXISTS accounting_tenants (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS processed_messages (
+    message_id uuid PRIMARY KEY,
+    tenant_id uuid NOT NULL,
+    consumer_name text NOT NULL,
+    processed_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS tenant_profiles (
     tenant_id uuid PRIMARY KEY REFERENCES accounting_tenants(tenant_id),
     display_name varchar(160) NOT NULL,
@@ -57,7 +64,7 @@ CREATE TABLE IF NOT EXISTS tenant_registrations (
 DO $$
 DECLARE tbl text;
 BEGIN
-  FOREACH tbl IN ARRAY ARRAY['accounting_tenants','tenant_profiles','tenant_addresses','tenant_contacts','tenant_registrations'] LOOP
+  FOREACH tbl IN ARRAY ARRAY['accounting_tenants','processed_messages','tenant_profiles','tenant_addresses','tenant_contacts','tenant_registrations'] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', tbl);
     EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', tbl);
     EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', tbl);

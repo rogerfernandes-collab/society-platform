@@ -13,7 +13,7 @@ Agent Name: 05-test-runner
 2. Backend Build:
 	• Run dotnet build --configuration Release and verify zero errors and zero analyzer warnings.
 3. Database Migration Check:
-	• Apply EF Core migrations against a clean test PostgreSQL database (dotnet ef database update) to confirm schema integrity.
+	• Apply the versioned SQL migrations to a clean test PostgreSQL database and test upgrades from the previous version. Verify schema, RLS and migration history.
 4. Backend Unit & Integration Tests:
 	• Run dotnet test --configuration Release --logger "console;verbosity=detailed".
 5. Frontend Build & Tests:
