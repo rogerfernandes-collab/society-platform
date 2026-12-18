@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Society.Observability;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -52,17 +53,27 @@ internal sealed class IdentityProvisioningPublisher(NpgsqlDataSource db, IConfig
         var connection = lease.Connection;
         var tx = lease.Transaction;
         await using var claim = new NpgsqlCommand("""
-            SELECT j.invitation_id FROM identity_provisioning_outbox j
+            SELECT j.invitation_id, j.traceparent FROM identity_provisioning_outbox j
             JOIN tenant_invitations i USING(invitation_id) JOIN tenants t ON t.tenant_id=j.tenant_id
             JOIN tenant_statuses s USING(tenant_status_id)
             WHERE j.published_at IS NULL AND j.completed_at IS NULL AND j.failed_at IS NULL
               AND j.next_attempt_at <= now() AND i.invitation_state=1 AND s.code <> 'disabled'
             ORDER BY j.next_attempt_at LIMIT 1 FOR UPDATE OF j SKIP LOCKED
             """, connection, tx);
-        if (await claim.ExecuteScalarAsync(ct) is not Guid id) return false;
+        Guid id;
+        string? trace;
+        await using (var reader = await claim.ExecuteReaderAsync(ct))
+        {
+            if (!await reader.ReadAsync(ct)) return false;
+            id = reader.GetGuid(0);
+            trace = reader.IsDBNull(1) ? null : reader.GetString(1);
+        }
+        using var activity = MessagingTelemetry.StartPublish(IdentityProvisioningBroker.Queue, trace);
+        activity?.SetTag("messaging.system", "rabbitmq");
+        activity?.SetTag("messaging.message.id", id.ToString());
         var body = JsonSerializer.SerializeToUtf8Bytes(new ProvisioningMessage(id));
         await channel.BasicPublishAsync("", IdentityProvisioningBroker.Queue, true,
-            new BasicProperties { Persistent = true, ContentType = "application/json", MessageId = id.ToString() }, body, ct);
+            new BasicProperties { Persistent = true, ContentType = "application/json", MessageId = id.ToString(), Headers = MessagingTelemetry.Headers(trace) }, body, ct);
         await using var mark = new NpgsqlCommand("UPDATE identity_provisioning_outbox SET published_at=now() WHERE invitation_id=@id", connection, tx);
         mark.Parameters.AddWithValue("id", id);
         await mark.ExecuteNonQueryAsync(ct);

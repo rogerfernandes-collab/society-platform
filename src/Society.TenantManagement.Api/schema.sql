@@ -95,6 +95,7 @@ ALTER TABLE provisioning_outbox ADD COLUMN IF NOT EXISTS attempts integer NOT NU
 ALTER TABLE provisioning_outbox ADD COLUMN IF NOT EXISTS next_attempt_at timestamptz NOT NULL DEFAULT now();
 ALTER TABLE provisioning_outbox ADD COLUMN IF NOT EXISTS last_error text NULL;
 ALTER TABLE provisioning_outbox ADD COLUMN IF NOT EXISTS published_at timestamptz NULL;
+ALTER TABLE provisioning_outbox ADD COLUMN IF NOT EXISTS traceparent text NULL;
 
 CREATE TABLE IF NOT EXISTS tenant_invitations (
     invitation_id uuid PRIMARY KEY,
@@ -146,3 +147,4 @@ CREATE TABLE IF NOT EXISTS identity_provisioning_outbox (
     failed_at timestamptz NULL
 );
 ALTER TABLE identity_provisioning_outbox ADD COLUMN IF NOT EXISTS identity_created boolean NULL;
+ALTER TABLE identity_provisioning_outbox ADD COLUMN IF NOT EXISTS traceparent text NULL;

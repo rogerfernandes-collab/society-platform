@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Society.Observability;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -76,16 +77,25 @@ internal sealed class ProvisioningOutboxPublisher(NpgsqlDataSource db, IConfigur
         var connection = lease.Connection;
         var transaction = lease.Transaction;
         await using var claim = new NpgsqlCommand("""
-            SELECT o.message_id FROM provisioning_outbox o
+            SELECT o.message_id, o.traceparent FROM provisioning_outbox o
             JOIN tenants t USING(tenant_id) JOIN tenant_statuses s USING(tenant_status_id)
             WHERE o.dispatched_at IS NULL AND o.published_at IS NULL AND o.next_attempt_at <= now()
               AND t.accounting_provisioning_state=1 AND s.code <> 'disabled'
             ORDER BY o.created_at LIMIT 1 FOR UPDATE OF o SKIP LOCKED
             """, connection, transaction);
-        var value = await claim.ExecuteScalarAsync(ct);
-        if (value is not Guid id) return false;
+        Guid id;
+        string? trace;
+        await using (var reader = await claim.ExecuteReaderAsync(ct))
+        {
+            if (!await reader.ReadAsync(ct)) return false;
+            id = reader.GetGuid(0);
+            trace = reader.IsDBNull(1) ? null : reader.GetString(1);
+        }
+        using var activity = MessagingTelemetry.StartPublish(ProvisioningBroker.Queue, trace);
+        activity?.SetTag("messaging.system", "rabbitmq");
+        activity?.SetTag("messaging.message.id", id.ToString());
         var body = JsonSerializer.SerializeToUtf8Bytes(new ProvisioningMessage(id));
-        var properties = new BasicProperties { Persistent = true, ContentType = "application/json", MessageId = id.ToString() };
+        var properties = new BasicProperties { Persistent = true, ContentType = "application/json", MessageId = id.ToString(), Headers = MessagingTelemetry.Headers(trace) };
         await channel.BasicPublishAsync("", ProvisioningBroker.Queue, mandatory: true, properties, body, ct);
         await using var mark = new NpgsqlCommand("UPDATE provisioning_outbox SET published_at=now() WHERE message_id=@id", connection, transaction);
         mark.Parameters.AddWithValue("id", id);

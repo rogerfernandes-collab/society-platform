@@ -1,3 +1,4 @@
+using Society.Observability;
 using Society.TenantManagement.Infrastructure.Identity;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -11,6 +12,7 @@ var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
     Args = args,
     ContentRootPath = AppContext.BaseDirectory
 });
+builder.AddSocietyTelemetry("Society.TenantManagement.ProvisioningWorker", web: false);
 var connectionString = builder.Configuration.GetConnectionString("TenantManagement")
     ?? throw new InvalidOperationException("TenantManagement connection string is required.");
 builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connectionString));

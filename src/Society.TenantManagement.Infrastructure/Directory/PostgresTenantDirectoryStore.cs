@@ -1,6 +1,7 @@
 using Society.TenantManagement.Infrastructure.Persistence;
 using Npgsql;
 using Society.TenantManagement.Application.Directory;
+using Society.Observability;
 
 namespace Society.TenantManagement.Infrastructure.Directory;
 
@@ -43,9 +44,10 @@ internal sealed class PostgresTenantDirectoryStore(NpgsqlDataSource dataSource, 
             command.Parameters.AddWithValue("email", email); command.Parameters.AddWithValue("actor", actor);
             await command.ExecuteNonQueryAsync(ct);
         }
-        await using (var command = new NpgsqlCommand("INSERT INTO provisioning_outbox(message_id,tenant_id,event_type) VALUES (@id,@tenant,1)", connection, transaction))
+        await using (var command = new NpgsqlCommand("INSERT INTO provisioning_outbox(message_id,tenant_id,event_type,traceparent) VALUES (@id,@tenant,1,@trace)", connection, transaction))
         {
             command.Parameters.AddWithValue("id", Guid.NewGuid()); command.Parameters.AddWithValue("tenant", tenant);
+            command.Parameters.Add("trace", NpgsqlTypes.NpgsqlDbType.Text).Value = (object?)MessagingTelemetry.CurrentTraceParent ?? DBNull.Value;
             await command.ExecuteNonQueryAsync(ct);
         }
         await lease.CommitAsync(ct);

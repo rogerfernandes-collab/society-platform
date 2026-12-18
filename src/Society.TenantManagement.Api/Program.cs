@@ -1,3 +1,4 @@
+using Society.Observability;
 using Society.Shared;
 using Npgsql;
 using Society.TenantManagement.Api.Endpoints;
@@ -6,6 +7,7 @@ using Society.TenantManagement.Infrastructure.Provisioning;
 using Society.TenantManagement.Infrastructure.Users;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddSocietyTelemetry("Society.TenantManagement.Api", web: true);
 var connectionString = builder.Configuration.GetConnectionString("TenantManagement")
     ?? throw new InvalidOperationException("TenantManagement connection string is required.");
 

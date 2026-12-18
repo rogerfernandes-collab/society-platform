@@ -1,5 +1,7 @@
+using Society.Observability;
 using Society.Shared;
 var builder = WebApplication.CreateBuilder(args);
+builder.AddSocietyTelemetry("Society.Gateway", web: true);
 builder.Services.AddReverseProxy().LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"));
 builder.Services.AddProblemDetails(ApiProblems.Configure);
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];

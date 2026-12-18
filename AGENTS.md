@@ -53,3 +53,7 @@
   - Identify dead code, unused NuGet/npm packages, and outdated `README.md` setup commands.
   - Verify a one-command startup (`docker-compose up`) works smoothly for hackathon judges.
 - **Constraint:** Read-only. Outputs a prioritized list of fixes (`Critical`, `Warning`, `Polish`) for `@builder` to resolve.
+
+## Agent 7: Observability Coder (`@07-observability-coder`)
+
+Own shared OpenTelemetry instrumentation, trace propagation, local dashboard configuration and operational documentation. Follow [the agent definition](.codex/agents/07-observability-coder.md) for scope and security requirements.

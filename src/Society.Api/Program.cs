@@ -1,3 +1,4 @@
+using Society.Observability;
 using Society.Shared;
 using Society.Application.AccountingSettings;
 using Society.Application.ChartOfAccounts;
@@ -11,6 +12,7 @@ using Society.Application.Profiles;
 using Society.Infrastructure.Profiles;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddSocietyTelemetry("Society.Api", web: true);
 var connectionString = builder.Configuration.GetConnectionString("Accounting")
     ?? throw new InvalidOperationException("Accounting connection string is required.");
 builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connectionString));

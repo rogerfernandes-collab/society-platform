@@ -30,6 +30,9 @@ Plan tenant export and exit process, including ledger data, evidence, reports, a
 
 ## Application logging and diagnostics
 
+The implemented local OpenTelemetry setup and production considerations are
+described in [Local observability](observability.md).
+
 Provide structured application logs so authorized operators can troubleshoot failed requests, posting errors, report jobs, document processing, and AI extraction without exposing society data.
 
 ### Log fields

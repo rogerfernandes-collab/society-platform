@@ -1,6 +1,14 @@
 name: society-platform-local
 
 services:
+  observability-dashboard:
+    image: mcr.microsoft.com/aspire/dashboard:latest
+    container_name: society-platform-observability
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:18888:18888"
+      - "127.0.0.1:4317:18889"
+
   rabbitmq:
     image: rabbitmq:4-management
     container_name: society-platform-rabbitmq

@@ -1,3 +1,4 @@
+using Society.Observability;
 using Society.TenantManagement.Infrastructure.Persistence;
 using Society.TenantManagement.Infrastructure.Identity;
 using Society.TenantManagement.Infrastructure.Provisioning;
@@ -80,12 +81,13 @@ internal sealed class PostgresTenantUserAdministrationStore(NpgsqlDataSource dat
         {
             var encrypted = protector.Protect(id, input.InitialPassword!);
             await using var job = new NpgsqlCommand("""
-                INSERT INTO identity_provisioning_outbox(invitation_id,tenant_id,first_name,last_name,encrypted_password)
-                VALUES (@id,@tenant,@first,@last,@password)
+                INSERT INTO identity_provisioning_outbox(invitation_id,tenant_id,first_name,last_name,encrypted_password,traceparent)
+                VALUES (@id,@tenant,@first,@last,@password,@trace)
                 """, c, tx);
             job.Parameters.AddWithValue("id", id); job.Parameters.AddWithValue("tenant", tenantId);
             job.Parameters.AddWithValue("first", input.FirstName!.Trim()); job.Parameters.AddWithValue("last", input.LastName!.Trim());
             job.Parameters.AddWithValue("password", encrypted);
+            job.Parameters.Add("trace", NpgsqlTypes.NpgsqlDbType.Text).Value = (object?)MessagingTelemetry.CurrentTraceParent ?? DBNull.Value;
             await job.ExecuteNonQueryAsync(ct);
         }
         await lease.CommitAsync(ct); return OperationResult.Ok(new TenantInvitationSummary(id, input.Email!, input.AccessLevel!, input.IsTenantAdmin, "pending", DateTimeOffset.UtcNow, null, input.IsTenantAdmin ? null : "pending"));

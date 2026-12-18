@@ -12,4 +12,5 @@
   <ItemGroup>
     <None Update="appsettings*.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup><ProjectReference Include="..\Society.Observability\Society.Observability.csproj" /></ItemGroup>
 </Project>
