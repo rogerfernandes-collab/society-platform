@@ -2,6 +2,17 @@
 
 **Status:** Open. Gate before Increment 3 / Phase 3 manual transaction development.
 
+## Verification checkpoint — 2026-12-18
+
+- Release build passed without warnings. The .NET suite passed 128 tests with PostgreSQL and RabbitMQ enabled, with zero skipped.
+- Angular tests passed 8/8. The production build passed with existing component-style budget warnings for the login and tenant directory pages.
+- Both startup SQL scripts applied twice to fresh isolated databases. Accounting has 12 tenant isolation policies. Versioned migration history and an upgrade-from-previous-version test are still missing.
+- Live RabbitMQ poison/exhaustion routing, inbox redelivery, profile rollback and profile/tenant conflict tests passed.
+- Remaining verification includes Keycloak success followed by database failure and redelivery, the full local smoke flow, and explicit chart/opening rollback, concurrent opening, tenant isolation and last-admin race coverage. Existing tests do not establish all of these cases.
+- Release sign-off remains open. The test-runner warning criterion and migration-history requirement are outstanding. Track migration work with the infrastructure owner and stylesheet budgets with the frontend owner. Deferral carries upgrade and UI-size risks.
+
+The next increment is described in [Manual transaction capture and ledger](increment-3-manual-transactions.md). Its implementation remains subject to the gate above.
+
 This hardening task applies to the implementation through Phase 2C. Preserve existing API behavior and tenant isolation while resolving critical architecture and verification findings. The earlier planning Phase 0 remains historical.
 
 ## P0 — Data integrity and messaging
