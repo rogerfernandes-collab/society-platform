@@ -7,6 +7,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.6.3" />
     <PackageReference Include="xunit" Version="2.4.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.4.5">
@@ -19,5 +22,7 @@
     <ProjectReference Include="..\Society.TenantManagement.Domain\Society.TenantManagement.Domain.csproj" />
     <ProjectReference Include="..\Society.TenantManagement.Infrastructure\Society.TenantManagement.Infrastructure.csproj" />
     <ProjectReference Include="..\Society.Infrastructure\Society.Infrastructure.csproj" />
+    <ProjectReference Include="..\Society.Api\Society.Api.csproj" />
+    <ProjectReference Include="..\Society.TenantManagement.Api\Society.TenantManagement.Api.csproj" />
   </ItemGroup>
 </Project>

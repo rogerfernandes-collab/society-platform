@@ -25,6 +25,6 @@ public static class TenantLifecycleEndpoints
         var tag = ctx.Request.Headers.IfMatch.ToString();
         if (string.IsNullOrEmpty(tag)) return Results.Problem(statusCode: 428, title: "Tenant version required", detail: "Send the version from the tenant directory in If-Match.");
         if (!uint.TryParse(tag.Trim('"'), out var version) || version == 0) return Results.BadRequest();
-        return await action(version) ? Results.NoContent() : Results.Problem(statusCode: 409, title: "Tenant changed", detail: "Reload the tenant and retry if the action is still applicable.");
+        return await action(version) ? Results.Ok() : Results.Problem(statusCode: 409, title: "Tenant changed", detail: "Reload the tenant and retry if the action is still applicable.");
     }
 }

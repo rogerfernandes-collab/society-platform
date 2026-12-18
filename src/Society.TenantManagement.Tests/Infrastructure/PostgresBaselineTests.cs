@@ -32,7 +32,7 @@ public sealed class BrokerFactAttribute : FactAttribute
 
 public sealed class PostgresBaselineTests
 {
-    private sealed class Sandbox(NpgsqlDataSource admin, NpgsqlDataSource data, string schema) : IAsyncDisposable
+    internal sealed class Sandbox(NpgsqlDataSource admin, NpgsqlDataSource data, string schema) : IAsyncDisposable
     {
         public NpgsqlDataSource Data => data;
         public static async Task<Sandbox> CreateAsync()
@@ -53,10 +53,13 @@ public sealed class PostgresBaselineTests
                         accounting_provisioning_state smallint NOT NULL);
                     CREATE TABLE tenant_profiles(tenant_id uuid PRIMARY KEY, display_name text NOT NULL,
                         entity_type text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now());
-                    CREATE TABLE tenant_addresses(tenant_id uuid);
-                    CREATE TABLE tenant_contacts(tenant_id uuid);
-                    CREATE TABLE tenant_registrations(tenant_id uuid);
+                    CREATE TABLE tenant_addresses(tenant_id uuid, address_id uuid, address_kind text, address_line_1 text,
+                        address_line_2 text, city text, state text, postal_code text, country text);
+                    CREATE TABLE tenant_contacts(tenant_id uuid, contact_id uuid, contact_kind text, name text, email text, phone text);
                     CREATE TABLE registration_types(registration_type_id smallint, code text, display_name text);
+                    INSERT INTO registration_types VALUES (1,'maharashtra-public-trust','Public trust');
+                    CREATE TABLE tenant_registrations(tenant_id uuid, registration_id uuid, registration_type_id smallint,
+                        registration_number text, registering_authority text, registration_date date);
                     """);
                 await setup.ExecuteNonQueryAsync();
                 return sandbox;
@@ -168,6 +171,48 @@ public sealed class PostgresBaselineTests
         Assert.Single(results.Where(x => x));
         await using var count = db.Data.CreateCommand("SELECT count(*) FROM effects");
         Assert.Equal(1L, await count.ExecuteScalarAsync());
+    }
+
+    [BrokerFact]
+    public async Task Broker_duplicate_message_id_published_twice_mutates_state_once()
+    {
+        await using var db = await Sandbox.CreateAsync();
+        var factory = new ConnectionFactory { Uri = new Uri(Environment.GetEnvironmentVariable("SOCIETY_TEST_RABBITMQ")!), AutomaticRecoveryEnabled = false };
+        await using var broker = await factory.CreateConnectionAsync();
+        await using var channel = await broker.CreateChannelAsync(new CreateChannelOptions(true, true));
+        var queue = "society.test.duplicate." + Guid.NewGuid().ToString("N");
+        var id = Guid.NewGuid();
+        await channel.QueueDeclareAsync(queue, durable: true, exclusive: false, autoDelete: false);
+        try
+        {
+            var properties = new BasicProperties { MessageId = id.ToString() };
+            var body = Encoding.UTF8.GetBytes(id.ToString());
+            await channel.BasicPublishAsync("", queue, mandatory: true, properties, body);
+            await channel.BasicPublishAsync("", queue, mandatory: true, properties, body);
+            var applied = 0;
+            for (var i = 0; i < 2; i++)
+            {
+                var delivery = await channel.BasicGetAsync(queue, autoAck: false);
+                Assert.NotNull(delivery);
+                Assert.Equal(id.ToString(), delivery!.BasicProperties.MessageId);
+                await using var c = await db.Data.OpenConnectionAsync();
+                await using var tx = await c.BeginTransactionAsync();
+                if (await ProcessedMessageInbox.TryClaimAsync(c, tx, Guid.Parse(delivery.BasicProperties.MessageId!), "duplicate-test", default))
+                {
+                    await using var effect = new NpgsqlCommand("INSERT INTO effects VALUES (@id)", c, tx);
+                    effect.Parameters.AddWithValue("id", id);
+                    await effect.ExecuteNonQueryAsync();
+                    applied++;
+                }
+                await tx.CommitAsync();
+                await channel.BasicAckAsync(delivery.DeliveryTag, multiple: false);
+            }
+            Assert.Equal(1, applied);
+            await using var count = db.Data.CreateCommand("SELECT count(*) FROM effects");
+            Assert.Equal(1L, await count.ExecuteScalarAsync());
+            Assert.Null(await channel.BasicGetAsync(queue, autoAck: false));
+        }
+        finally { await channel.QueueDeleteAsync(queue, ifUnused: false, ifEmpty: false); }
     }
 
     [BrokerFact]

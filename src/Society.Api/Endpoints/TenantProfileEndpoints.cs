@@ -27,7 +27,7 @@ public static class TenantProfileEndpoints
             var result = await service.SaveAsync(tenantId, context.Request.Headers.Authorization.ToString(), input, ct);
             return result switch
             {
-                ProfileResult.Success => Results.NoContent(),
+                ProfileResult.Success => Results.Ok(),
                 ProfileResult.Forbidden => Results.Forbid(),
                 ProfileResult.Conflict => Results.Problem(statusCode: 409, title: "Profile changed", detail: "Reload the profile and retry with its current version."),
                 _ => Results.ValidationProblem(new Dictionary<string, string[]> { ["profile"] = ["Provide valid organisation, address, contact and registration details."] })
