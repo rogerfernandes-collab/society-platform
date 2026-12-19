@@ -24,6 +24,7 @@ export class ImportApiService {
   }
   confirm(tenant: string, id: string) { return this.http.post<ImportBatch>(this.url(tenant) + '/' + id + '/confirm', {}); }
   errors(tenant: string, id: string) { return this.http.get(this.url(tenant) + '/' + id + '/errors', { responseType: 'blob' }); }
+  template(tenant: string) { return this.http.get(this.url(tenant) + '/template.xlsx', { responseType: 'blob' }); }
   hub() {
     return new HubConnectionBuilder().withUrl(`${this.config.config()?.apiBaseUrl}/hubs/import`, {
       accessTokenFactory: () => this.auth.accessToken ?? '',

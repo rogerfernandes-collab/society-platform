@@ -15,6 +15,7 @@ Branch `feat/phase-5-queued-imports` implements tenant-scoped historical spreads
 ## Import behavior
 
 - Files are limited to 2 MB and 10,000 data rows. See [local setup and template format](local-import-service.md).
+- Tenant members can download an Excel template from Transaction imports. It includes the transaction headers, instructions and the selected tenant's active postable account IDs. The template contains no transactions.
 - Validation checks tenant account eligibility and ledger rules. Invalid rows remain available for correction and reupload. Exported CSV includes the original template columns and an error column.
 - Optional declared income, expense, debit and credit totals are compared with validated rows. Mismatches block confirmation. Opening and closing cash/bank reconciliation remains pending.
 - Confirmation creates drafts atomically and repeated confirmation returns the existing result. Post drafts through the normal ledger workflow. Separate uploads are not deduplicated.

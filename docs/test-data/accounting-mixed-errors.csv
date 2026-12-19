@@ -1,0 +1,5 @@
+"date","type","amount","description","settlementAccountId","destinationAccountId","allocations"
+"2026-04-03","Income","15000","Valid control row","4e4d8b80-79fe-442e-abb4-ab176ccf249a","","[{""accountId"":""6b354712-113b-4b90-b25f-e507cd3d82a6"",""amount"":15000}]"
+"2026-02-30","Income","8500","Community donations","0e7fceb8-b7d1-4c26-b588-1bf0b1b18104","","[{""accountId"":""e723c1e0-1bef-42a7-911a-fd2bb038aed4"",""amount"":8500}]"
+"2026-05-05","Income","0","Education programme grant","4e4d8b80-79fe-442e-abb4-ab176ccf249a","","[{""accountId"":""1621a7a9-f8cb-41fe-b695-0dfe0b691ddc"",""amount"":25000}]"
+"2026-05-18","Income","4200","Programme registration receipts","4e4d8b80-79fe-442e-abb4-ab176ccf249a","","[{""accountId"":""1621a7a9-f8cb-41fe-b695-0dfe0b691ddc"",""amount"":1}]"

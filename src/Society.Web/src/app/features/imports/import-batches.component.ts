@@ -14,6 +14,7 @@ import { BatchSummary, Controls, ImportApiService, ImportBatch } from './import-
     <section class="page">
       <div class="eyebrow">ACCOUNTING</div><h1>Transaction imports</h1>
       <p>Upload a CSV or XLSX file up to 2 MB. Confirm valid rows to create drafts.</p>
+      <button type="button" (click)="downloadTemplate()">Download Excel template</button>
       <form class="panel filters" (ngSubmit)="upload()">
         <label (dragover)="$event.preventDefault()" (drop)="drop($event)">
           Choose or drop a file
@@ -171,6 +172,20 @@ export class ImportBatchesComponent {
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       },
       error: (e: unknown) => { if (tenant === this.tenant()) this.error.set(uiErrorMessage(e, 'Error download failed.')); },
+    });
+  }
+  downloadTemplate(): void {
+    const tenant = this.tenant();
+    if (!tenant) return;
+    this.error.set('');
+    this.api.template(tenant).pipe(takeUntilDestroyed(this.destroy)).subscribe({
+      next: blob => {
+        if (tenant !== this.tenant()) return;
+        const url = URL.createObjectURL(blob), link = document.createElement('a');
+        link.href = url; link.download = 'transaction-import-template.xlsx'; link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      },
+      error: (e: unknown) => { if (tenant === this.tenant()) this.error.set(uiErrorMessage(e, 'Template download failed.')); },
     });
   }
 }

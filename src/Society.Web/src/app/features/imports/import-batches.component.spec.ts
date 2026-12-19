@@ -6,7 +6,8 @@ import { ImportApiService } from './import-api.service';
 import { ImportBatchesComponent } from './import-batches.component';
 
 describe('Import batches', () => {
-  const api = { list: vi.fn(() => of([])), upload: vi.fn(() => throwError(() => new Error('Failed'))) };
+  const api = { list: vi.fn(() => of([])), upload: vi.fn(() => throwError(() => new Error('Failed'))),
+    template: vi.fn(() => throwError(() => new Error('Failed'))) };
   beforeEach(async () => {
     const params = convertToParamMap({ tenantId: 'tenant-1' });
     await TestBed.configureTestingModule({ imports: [ImportBatchesComponent], providers: [
@@ -15,6 +16,12 @@ describe('Import batches', () => {
     ] }).compileComponents();
   });
   afterEach(() => vi.clearAllMocks());
+  it('downloads the selected tenant template and handles errors', () => {
+    const fixture = TestBed.createComponent(ImportBatchesComponent); fixture.detectChanges();
+    fixture.componentInstance.downloadTemplate(); fixture.detectChanges();
+    expect(api.template).toHaveBeenCalledWith('tenant-1');
+    expect(fixture.componentInstance.error()).toBeTruthy();
+  });
   it('rejects unsupported files before upload', () => {
     const fixture = TestBed.createComponent(ImportBatchesComponent); fixture.detectChanges();
     const input = document.createElement('input'); input.type = 'file';

@@ -3,6 +3,7 @@
 <ItemGroup>
 <PackageReference Include="RabbitMQ.Client" Version="7.3.0" />
 <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="11.0.1" />
+<PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
 <ProjectReference Include="../Society.Application/Society.Application.csproj" />
 <ProjectReference Include="../Society.Observability/Society.Observability.csproj" />
 </ItemGroup>

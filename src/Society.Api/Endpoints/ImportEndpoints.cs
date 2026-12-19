@@ -1,4 +1,5 @@
 using Society.Application.Imports;
+using Society.Application.ChartOfAccounts;
 using Society.Application.Ledger;
 using Society.Domain.Imports;
 using Society.Shared;
@@ -11,6 +12,14 @@ public static class ImportEndpoints
     public static void MapImportEndpoints(this IEndpointRouteBuilder app)
     {
         const string path = "/api/v1/import/tenants/{tenantId:guid}/batches";
+        app.MapGet(path + "/template.xlsx", async (Guid tenantId, HttpContext ctx, ChartService charts, CancellationToken ct) =>
+        {
+            var result = await charts.GetAsync(tenantId, ctx.Request.Headers.Authorization.ToString(), ct);
+            if (result.Result != ChartResult.Success || result.Chart is null) return Results.StatusCode(403);
+            ctx.Response.Headers.CacheControl = "no-store";
+            return Results.File(ImportTemplateWorkbook.Create(result.Chart.Accounts),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "transaction-import-template.xlsx");
+        }).RequireAuthorization();
         app.MapGet(path, (Guid tenantId, HttpContext ctx, ListImportsHandler handler, CancellationToken ct) =>
             Handle(async () =>
             {

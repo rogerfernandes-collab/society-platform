@@ -42,6 +42,7 @@ builder.Services.AddScoped<PostgresImportStore>();
 builder.Services.AddScoped<IImportFileStore>(sp => sp.GetRequiredService<PostgresImportStore>());
 builder.Services.AddScoped<IImportStore>(sp => sp.GetRequiredService<PostgresImportStore>());
 builder.Services.AddScoped<StageImportFileHandler>();
+builder.Services.AddScoped<ListImportsHandler>();
 builder.Services.AddScoped<GetImportHandler>();
 builder.Services.AddScoped<ConfirmImportHandler>();
 builder.Services.AddScoped<IFinancialReportReader, PostgresFinancialReportReader>();

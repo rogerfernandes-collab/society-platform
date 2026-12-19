@@ -24,6 +24,10 @@ Set `RabbitMQ__Uri` in both service shells before running. The worker uses clien
 
 ## File format
 
+Use **Transaction imports → Download Excel template** to get a tenant-specific workbook. The Transactions sheet contains the required headers, Accounts lists active postable account IDs, and Instructions explains the fields. Enter data on the first sheet and upload the saved workbook. The account list is a snapshot and is revalidated on import.
+
+The authorized download endpoint is `GET /api/v1/import/tenants/{tenantId}/batches/template.xlsx`.
+
 CSV uses UTF-8 and XLSX uses the first worksheet with text values. Maximum file size is 2 MB and maximum data rows are 10,000. The header is `date,type,amount,description,settlementAccountId,destinationAccountId,allocations`. Dates use YYYY-MM-DD. Allocations are a JSON array of objects with accountId and amount. Transfers require a destination and no allocations. Each account UUID must belong to the selected tenant.
 
 The optional multipart `controls` field is JSON with income, expense, debits and credits numeric values. Totals cover validated rows only and mismatches block confirmation. Opening and closing cash/bank reconciliation remains pending.

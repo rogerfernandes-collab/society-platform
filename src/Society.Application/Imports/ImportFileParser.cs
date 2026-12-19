@@ -13,6 +13,7 @@ public static class ImportFileParser
 {
     public const int MaxBytes = 2 * 1024 * 1024;
     private static readonly string[] Headers = ["date","type","amount","description","settlementAccountId","destinationAccountId","allocations"];
+    public static IReadOnlyList<string> Columns => Array.AsReadOnly(Headers);
     public static ImportStagingResult Parse(string name, byte[] bytes)
     {
         if (bytes.Length > MaxBytes) return new([], "File exceeds 2 MB.");
