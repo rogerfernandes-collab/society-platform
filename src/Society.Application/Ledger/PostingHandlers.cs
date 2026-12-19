@@ -16,7 +16,7 @@ internal static class PostingAccess
 }
 
 public sealed class PostTransactionHandler(ITenantAccessVerifier access, ITransactionStore transactions,
-    ILedgerPostingStore ledger, IUnitOfWork work)
+    ILedgerPostingStore ledger, IUnitOfWork work, Society.Application.Receipts.IReceiptStore? receipts = null)
 {
     public async Task HandleAsync(PostTransaction command, string authorization, CancellationToken ct)
     {
@@ -40,6 +40,7 @@ public sealed class PostTransactionHandler(ITenantAccessVerifier access, ITransa
                 setup.Precision, setup.Accounts);
             var journal = TransactionDraft.Revision(s.Id, validated).PrepareJournal(year.Year, setup.Precision);
             if (!await ledger.SaveJournalAsync(journal, command.Version, false, token)) throw new LedgerConflictException();
+            if (receipts is not null) await receipts.MarkPostedAsync(command.TenantId, command.Id, token);
             return true;
         }, result => result, ct);
     }

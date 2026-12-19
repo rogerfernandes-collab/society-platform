@@ -26,6 +26,7 @@ export const routes: Routes = [
       { path: ':tenantId/settings', loadComponent: () => import('./pages/accounting-settings.component').then((m) => m.AccountingSettingsComponent) },
       { path: ':tenantId/chart', loadComponent: () => import('./pages/chart-of-accounts.component').then((m) => m.ChartOfAccountsComponent) },
       { path: ':tenantId/opening-balances', loadComponent: () => import('./pages/opening-balances.component').then((m) => m.OpeningBalancesComponent) },
+      { path: ':tenantId/receipts', loadComponent: () => import('./features/receipts/receipts.component').then(m => m.ReceiptsComponent) },
       { path: ':tenantId/imports', loadComponent: () => import('./features/imports/import-batches.component').then(m => m.ImportBatchesComponent) },
       { path: ':tenantId/reports', loadComponent: () => import('./features/reporting/financial-statements.component').then(m => m.FinancialStatementsComponent) },
       { path: ':tenantId/transactions', loadComponent: () => import('./features/transactions/transactions.component').then(m => m.TransactionsComponent) },
