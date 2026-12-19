@@ -1,21 +1,6 @@
 :host { display: block; min-height: 100vh; }
 
 .login-page { min-height: 100vh; display: grid; grid-template-columns: minmax(360px, .92fr) 1.08fr; background: #fff; }
-.story-panel { position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; padding: 44px clamp(36px, 6vw, 88px) 36px; color: #f5f8f6; background: #133d36; }
-.story-panel::before { content: ''; position: absolute; inset: 0; opacity: .24; background: radial-gradient(ellipse at 18% 78%, #4b8173 0, transparent 38%), linear-gradient(145deg, transparent 52%, rgba(255,255,255,.055) 52%, transparent 53%); pointer-events: none; }
-.brand { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 11px; color: inherit; font-size: 15px; font-weight: 700; letter-spacing: -.02em; text-decoration: none; }
-.brand-mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; color: #16443a; background: #c8e0c9; font-family: Georgia, serif; font-size: 21px; font-weight: 700; }
-.story-copy { position: relative; z-index: 1; max-width: 520px; margin: auto 0; padding: 80px 0; }
-.eyebrow { display: block; color: #5e887d; font-size: 10px; font-weight: 800; letter-spacing: .16em; }
-.story-panel .eyebrow { color: #b4d0c3; }
-.story-copy h1 { margin: 24px 0 20px; color: #fff; font-family: Georgia, 'Times New Roman', serif; font-size: clamp(40px, 4.3vw, 62px); font-weight: 400; letter-spacing: -.045em; line-height: 1.08; }
-.story-copy p { max-width: 410px; margin: 0; color: #c0d2cb; font-size: 16px; line-height: 1.7; }
-.story-note { display: flex; align-items: flex-start; gap: 12px; max-width: 420px; margin-top: 42px; padding-top: 22px; border-top: 1px solid rgba(255,255,255,.16); color: #d9e5df; font-size: 13px; line-height: 1.6; }
-.note-icon { display: grid; flex: 0 0 22px; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: #153f37; background: #b8d7c2; font-weight: 800; }
-.story-footer { position: relative; z-index: 1; color: #9db7ad; font-size: 12px; }
-.decor { position: absolute; border: 1px solid rgba(197,223,207,.15); border-radius: 50%; }
-.decor-one { width: 330px; height: 330px; right: -145px; top: 18%; }
-.decor-two { width: 475px; height: 475px; right: -220px; top: 10%; }
 .signin-panel { display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 54px 32px 26px; }
 .signin-card { width: min(100%, 420px); }
 .mobile-brand { display: none; color: #173f37; }

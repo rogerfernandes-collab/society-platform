@@ -14,6 +14,9 @@ using Society.Application.Ledger;
 using Society.Infrastructure.Ledger;
 using Society.Infrastructure.Persistence;
 
+using Society.Application.Reporting;
+using Society.Infrastructure.Reporting;
+
 var migrateLedger = args.Contains("--migrate-ledger");
 var builder = WebApplication.CreateBuilder(args.Where(a => a != "--migrate-ledger").ToArray());
 builder.AddSocietyTelemetry("Society.Api", web: true);
@@ -31,6 +34,8 @@ builder.Services.AddScoped<IOpeningBalanceStore, PostgresOpeningBalanceStore>();
 builder.Services.AddScoped<OpeningBalanceService>();
 builder.Services.AddScoped<ITenantProfileStore, PostgresTenantProfileStore>();
 builder.Services.AddScoped<TenantProfileService>();
+builder.Services.AddScoped<IFinancialReportReader, PostgresFinancialReportReader>();
+builder.Services.AddScoped<GetFinancialReportHandler>();
 builder.Services.AddScoped<ITransactionStore, PostgresTransactionStore>();
 builder.Services.AddScoped<CreateTransactionDraftHandler>();
 builder.Services.AddScoped<ReviseTransactionDraftHandler>();
@@ -78,6 +83,7 @@ app.MapTenantProfileEndpoints();
 app.MapAccountingSettingsEndpoints();
 app.MapChartEndpoints();
 app.MapOpeningBalanceEndpoints();
+app.MapFinancialReportEndpoints();
 app.MapTransactionEndpoints();
 app.MapLedgerPostingEndpoints();
 

@@ -13,6 +13,9 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\Society.Reporting.Api\ReportExports.cs" Link="Reporting/ReportExports.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Society.Application\Society.Application.csproj" />
     <ProjectReference Include="..\Society.Domain\Society.Domain.csproj" />
   </ItemGroup>
