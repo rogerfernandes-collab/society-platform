@@ -17,7 +17,7 @@ public sealed class CreateTransactionDraftHandler(ITenantAccessVerifier access, 
     }
 }
 
-internal static class DraftBuilder
+public static class DraftBuilder
 {
     internal static async Task AuthorizeAsync(ITenantAccessVerifier access, CreateTransactionDraft command, string authorization, CancellationToken ct)
     {
@@ -28,13 +28,18 @@ internal static class DraftBuilder
             throw new LedgerRuleException("Invalid allocations.");
     }
 
-    internal static async Task<TransactionDraft> BuildAsync(ITransactionStore store, CreateTransactionDraft command, CancellationToken token)
+    public static async Task<TransactionDraft> BuildAsync(ITransactionStore store, CreateTransactionDraft command, CancellationToken token)
     {
         var ids = command.Allocations.Select(a => a.AccountId).Append(command.SettlementAccountId);
         if (command.DestinationAccountId is Guid destination) ids = ids.Append(destination);
         var accountIds = ids.Distinct().ToArray();
         var setup = await store.GetDraftSetupAsync(command.TenantId, accountIds, token)
             ?? throw new LedgerRuleException("Tenant accounting setup is unavailable.");
+        return BuildFromSetup(command, setup);
+    }
+
+    public static TransactionDraft BuildFromSetup(CreateTransactionDraft command, DraftSetup setup)
+    {
         return TransactionDraft.Create(command.TenantId, command.Date, command.Kind,
             Money.Create(command.Amount, setup.Precision), command.Description, command.SettlementAccountId,
             command.DestinationAccountId, command.Allocations.Select(a =>
