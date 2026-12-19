@@ -4,7 +4,7 @@ namespace Society.Infrastructure.Persistence;
 
 public static class LedgerMigrationRunner
 {
-    private static readonly string[] Migrations = ["001_ledger_transactions.sql", "002_ledger_posting.sql", "003_reporting_index.sql"];
+    private static readonly string[] Migrations = ["001_ledger_transactions.sql", "002_ledger_posting.sql", "003_reporting_index.sql", "004_import_batches.sql"];
 
     public static async Task ApplyAsync(NpgsqlDataSource source, string directory, CancellationToken ct = default)
     {

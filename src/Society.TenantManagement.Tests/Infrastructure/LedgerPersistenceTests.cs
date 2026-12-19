@@ -23,6 +23,70 @@ namespace Society.TenantManagement.Tests.Infrastructure;
 public sealed class LedgerPersistenceTests
 {
     [PostgresFact]
+    public async Task Import_SecondDraftFailure_RollsBackWholeConfirmation()
+    {
+        await using var db = await LedgerSandbox.CreateAsync();
+        var tenant = Guid.NewGuid(); var cash = Guid.NewGuid(); var income = Guid.NewGuid();
+        await db.SeedAsync(tenant, cash, income);
+        var work = new PostgresUnitOfWork(db.Data);
+        var transactions = new PostgresTransactionStore(work);
+        var imports = new Society.Infrastructure.Imports.PostgresImportStore(work, transactions);
+        var batch = await imports.StageFileAsync(new(tenant, "test.csv", "text/csv", [1]), default);
+        Guid message;
+        await using (var conn = await db.Data.OpenConnectionAsync())
+        await using (var scope = new NpgsqlCommand("SELECT set_config('app.tenant_id',@tenant,false)", conn))
+        {
+            scope.Parameters.AddWithValue("tenant", tenant.ToString()); await scope.ExecuteNonQueryAsync();
+            await using var find = new NpgsqlCommand("SELECT message_id FROM import_outbox WHERE batch_id=@batch", conn);
+            find.Parameters.AddWithValue("batch", batch); message = (Guid)(await find.ExecuteScalarAsync())!;
+        }
+        var input = new Society.Application.Imports.ImportTransactionInput(new(2026, 5, 1), TransactionKind.Income, 25,
+            "Donation", cash, null, [new(income, 25)]);
+        await imports.CompleteWorkAsync(tenant, batch, message, new([new(1, input, null), new(2, input, null)], null), default);
+        await using (var trigger = db.Data.CreateCommand("""
+            CREATE FUNCTION fail_second_import() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN IF NEW.row_number=2 AND NEW.status='Imported' THEN RAISE EXCEPTION 'injected'; END IF; RETURN NEW; END $$;
+            CREATE TRIGGER fail_second_import BEFORE UPDATE ON import_rows FOR EACH ROW EXECUTE FUNCTION fail_second_import();
+            """)) await trigger.ExecuteNonQueryAsync();
+        await Assert.ThrowsAsync<Npgsql.PostgresException>(() => imports.ConfirmAsync(tenant, batch, default));
+        Assert.Empty((await transactions.ListAsync(new(tenant), default)).Items);
+        Assert.All((await imports.GetAsync(tenant, batch, default))!.Rows, r => Assert.Equal(Society.Domain.Imports.ImportRowStatus.Ready, r.Status));
+    }
+
+    [PostgresFact]
+    public async Task Import_RepeatCompletionAndForeignTenant_DoesNotDuplicateRows()
+    {
+        await using var db = await LedgerSandbox.CreateAsync();
+        var tenant = Guid.NewGuid(); var other = Guid.NewGuid();
+        var cash = Guid.NewGuid(); var income = Guid.NewGuid();
+        await db.SeedAsync(tenant, cash, income);
+        await db.SeedAsync(other, Guid.NewGuid(), Guid.NewGuid());
+        var work = new PostgresUnitOfWork(db.Data);
+        var transactions = new PostgresTransactionStore(work);
+        var imports = new Society.Infrastructure.Imports.PostgresImportStore(work, transactions);
+        var batch = await imports.StageFileAsync(new(tenant, "test.csv", "text/csv", [1]), default);
+        Guid message;
+        await using (var conn = await db.Data.OpenConnectionAsync())
+        await using (var cmd = new NpgsqlCommand("SELECT set_config('app.tenant_id',@tenant,false)", conn))
+        {
+            cmd.Parameters.AddWithValue("tenant", tenant.ToString()); await cmd.ExecuteNonQueryAsync();
+            await using var find = new NpgsqlCommand("SELECT message_id FROM import_outbox WHERE tenant_id=@tenant AND batch_id=@batch", conn);
+            find.Parameters.AddWithValue("tenant", tenant); find.Parameters.AddWithValue("batch", batch);
+            message = (Guid)(await find.ExecuteScalarAsync())!;
+        }
+        var input = new Society.Application.Imports.ImportTransactionInput(new(2026, 5, 1), TransactionKind.Income, 25,
+            "Donation", cash, null, [new(income, 25)]);
+        var result = new Society.Application.Imports.ImportStagingResult([new(1, input, null)], null);
+        await imports.CompleteWorkAsync(tenant, batch, message, result, default);
+        await imports.CompleteWorkAsync(tenant, batch, message, result, default);
+        Assert.Null(await imports.GetAsync(other, batch, default));
+        Assert.Single((await imports.GetAsync(tenant, batch, default))!.Rows);
+        Assert.Null(await imports.ConfirmAsync(other, batch, default));
+        await imports.ConfirmAsync(tenant, batch, default);
+        await imports.ConfirmAsync(tenant, batch, default);
+        Assert.Single((await transactions.ListAsync(new(tenant), default)).Items);
+    }
+    [PostgresFact]
     public async Task LedgerMigration_PostingVersion_AppliesReportingIndexOnce()
     {
         await using var db = await LedgerSandbox.CreateAsync(postingVersion: true);
