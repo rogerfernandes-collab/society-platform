@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+<PropertyGroup><TargetFramework>net11.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+<ItemGroup>
+<PackageReference Include="RabbitMQ.Client" Version="7.3.0" />
+<PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="11.0.1" />
+<ProjectReference Include="../Society.Application/Society.Application.csproj" />
+<ProjectReference Include="../Society.Observability/Society.Observability.csproj" />
+</ItemGroup>
+<ItemGroup><Compile Include="../Shared/ApiProblems.cs" Link="ApiProblems.cs" />
+</ItemGroup>
+</Project>
