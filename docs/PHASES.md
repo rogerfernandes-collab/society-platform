@@ -5,7 +5,16 @@ How Agents Must Use This File:
 • Every phase follows the execution order: @01-domain-coder -> @02-infra-api-coder -> @03-angular-coder -> @04-test-designer -> @05-test-runner.
 • A phase is complete only when @05-test-runner issues an APPROVED report with all acceptance criteria verified.
 
-Active Phase: Phase 0 — Architecture & ACID Baseline Hardening
+Active Phase: Phase 6 — AI Receipt Capture
+
+Phase 6 — AI Receipt Capture
+
+- Domain and application: tenant-scoped receipt lifecycle, validated extraction fields and explicit review before creating a ledger draft.
+- Infrastructure: private receipt storage, transactional outbox/inbox, dedicated RabbitMQ worker with bounded retries and dead-letter routing, local Ollama structured extraction, and authorized preview and draft endpoints.
+- UI: upload, preview, edit extracted fields, select tenant accounts, create a draft and explicitly post through the ledger.
+- Access: only the uploader and Tenant Admin can retrieve a receipt. All operations verify tenant membership. The worker receives one document at a time.
+- Verification: domain transitions, malformed model output, timeouts and retry routing, tenant/file isolation, draft-to-post flow and Angular error states. See the phase verification report for actual results.
+- PDF rendering requires a configured Poppler executable and currently uses the first page. Local setup is documented in [local receipt worker](product/local-receipt-worker.md).
 
 
 Phase 0A: P0 Critical Fixes (ACID, Concurrency & Idempotency)

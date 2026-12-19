@@ -23,6 +23,51 @@ namespace Society.TenantManagement.Tests.Infrastructure;
 public sealed class LedgerPersistenceTests
 {
     [PostgresFact]
+    public async Task Receipt_DraftPosted_UpdatesReceiptAtomically()
+    {
+        await using var db = await LedgerSandbox.CreateAsync();
+        var tenant = Guid.NewGuid(); var cash = Guid.NewGuid(); var income = Guid.NewGuid();
+        await db.SeedAsync(tenant, cash, income); await db.OpenYearAsync(tenant, new(2026, 4, 1));
+        var work = new PostgresUnitOfWork(db.Data);
+        var transactions = new PostgresTransactionStore(work);
+        var receipts = new Society.Infrastructure.Receipts.PostgresReceiptStore(work);
+        var id = await receipts.StageAsync(new(tenant, "receipt.png", "image/png", [137,80,78,71,13,10,26,10], "owner"), default);
+        Guid message;
+        await using (var conn = await db.Data.OpenConnectionAsync())
+        await using (var scope = new NpgsqlCommand("SELECT set_config('app.tenant_id',@tenant,false)", conn))
+        {
+            scope.Parameters.AddWithValue("tenant", tenant.ToString()); await scope.ExecuteNonQueryAsync();
+            await using var find = new NpgsqlCommand("SELECT message_id FROM receipt_outbox WHERE receipt_id=@id", conn);
+            find.Parameters.AddWithValue("id", id); message = (Guid)(await find.ExecuteScalarAsync())!;
+        }
+        await receipts.CompleteAsync(tenant, id, message, new(new(2026, 5, 1), 25, "Donation", null, null, 0.8m), null, default);
+        var access = new WriteAccess();
+        var command = new CreateTransactionDraft(tenant, new(2026, 5, 1), TransactionKind.Income, 25, "Donation", cash, null, [new(income, 25)]);
+        var draft = await new Society.Application.Receipts.CreateReceiptDraftHandler(access, receipts, transactions, work)
+            .HandleAsync(new(tenant, id, command), "", "owner", default);
+        Assert.NotNull(draft);
+        var version = (await transactions.GetAsync(tenant, draft.Value, default))!.Summary.Version;
+        await new PostTransactionHandler(access, transactions, new PostgresLedgerPostingStore(work), work, receipts)
+            .HandleAsync(new(tenant, draft.Value, version), "", default);
+        Assert.Equal(Society.Domain.Receipts.ReceiptStatus.Posted, (await receipts.GetAsync(tenant, id, "owner", false, default))!.Summary.Status);
+    }
+    [PostgresFact]
+    public async Task Receipt_Read_EnforcesTenantAndUploaderVisibility()
+    {
+        await using var db = await LedgerSandbox.CreateAsync();
+        var tenant = Guid.NewGuid(); var other = Guid.NewGuid();
+        await db.SeedAsync(tenant, Guid.NewGuid(), Guid.NewGuid());
+        await db.SeedAsync(other, Guid.NewGuid(), Guid.NewGuid());
+        var store = new Society.Infrastructure.Receipts.PostgresReceiptStore(new PostgresUnitOfWork(db.Data));
+        var id = await store.StageAsync(new(tenant, "receipt.png", "image/png", [137,80,78,71,13,10,26,10], "owner"), default);
+        Assert.NotNull(await store.GetFileAsync(tenant, id, "owner", false, default));
+        Assert.Null(await store.GetFileAsync(tenant, id, "other", false, default));
+        Assert.NotNull(await store.GetFileAsync(tenant, id, "admin", true, default));
+        Assert.Null(await store.GetFileAsync(other, id, "owner", true, default));
+        Assert.Null(await store.GetAsync(tenant, id, "other", false, default));
+        Assert.Empty(await store.ListAsync(tenant, "other", false, default));
+    }
+    [PostgresFact]
     public async Task Import_SecondDraftFailure_RollsBackWholeConfirmation()
     {
         await using var db = await LedgerSandbox.CreateAsync();

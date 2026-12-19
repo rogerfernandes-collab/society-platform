@@ -12,6 +12,7 @@
     <Project Path="src/Society.TenantManagement.Infrastructure/Society.TenantManagement.Infrastructure.csproj" />
     <Project Path="src/Society.TenantManagement.ProvisioningWorker/Society.TenantManagement.ProvisioningWorker.csproj" />
     <Project Path="src/Society.TenantManagement.Tests/Society.TenantManagement.Tests.csproj" />
+    <Project Path="src/Society.ReceiptWorker/Society.ReceiptWorker.csproj" />
     <Project Path="src/Society.Import.Api/Society.Import.Api.csproj" />
     <Project Path="src/Society.Reporting.Api/Society.Reporting.Api.csproj" />
     <Project Path="src/Society.Gateway/Society.Gateway.csproj" />
